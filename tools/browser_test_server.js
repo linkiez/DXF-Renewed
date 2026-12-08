@@ -9,8 +9,6 @@ const port = Number(process.env.PORT || 4173)
 
 const harnessHtmlPath = join(projectRoot, 'test', 'browser', 'harness.html')
 const distBundlePath = join(projectRoot, 'dist', 'dxf.js')
-const reviewThreeBundlePath = join(projectRoot, 'dist', 'dxf-review-three.js')
-const threeBuildDir = join(projectRoot, 'node_modules', 'three', 'build')
 const fixturesDir = join(projectRoot, 'test', 'resources')
 
 function sendText(res, statusCode, text, contentType = 'text/plain; charset=utf-8') {
@@ -51,11 +49,9 @@ const exactFiles = new Map([
   ['/', { path: harnessHtmlPath, type: 'text/html; charset=utf-8', missing: 'Missing test/browser/harness.html' }],
   ['/harness', { path: harnessHtmlPath, type: 'text/html; charset=utf-8', missing: 'Missing test/browser/harness.html' }],
   ['/dist/dxf.js', { path: distBundlePath, type: JS, missing: 'Missing dist/dxf.js. Run `yarn dist` before running browser tests.' }],
-  ['/dist/dxf-review-three.js', { path: reviewThreeBundlePath, type: JS, missing: 'Missing dist/dxf-review-three.js. Run `yarn dist` before running browser tests.' }],
 ])
 
 const mounts = [
-  { prefix: '/vendor/three/', dir: threeBuildDir, type: JS, invalid: [404, 'Not found'], absent: 'Not found' },
   { prefix: '/fixtures/', dir: fixturesDir, type: null, invalid: [400, 'Invalid fixture path'], absent: 'Fixture not found' },
 ]
 

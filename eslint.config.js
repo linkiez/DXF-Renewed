@@ -10,7 +10,6 @@ export default [
       'lib/**/*',
       'dist/**/*',
       'node_modules/**/*',
-      'src/nest/**/*',
       '*.config.js',
       'build.mjs',
       'examples/**/*',

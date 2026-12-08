@@ -22,7 +22,6 @@ Written in **TypeScript** with full type definitions included. Uses modern ES201
 ## Features
 
 - TypeScript-first public API (strict typing)
-- Observable-based nesting flows with cooperative cancellation
 - Deterministic parsing + regression coverage via real DXF fixtures
 - INSERT/BLOCK expansion (denormalisation) with transform stacking
 - SVG rendering for common 2D geometry + annotation entities
@@ -104,11 +103,10 @@ For detailed progress, implementation roadmap, and architecture documentation, s
 - 📚 Consolidated documentation into ROADMAP.md and ARCHITECTURE.md
 - 🏗️ Aligned with AutoCAD 2024 DXF specifications
 
-**Version 8.0.0** - Observable nesting surface:
+**Version 10.0.0** - Nesting moved out:
 
-- 🔄 The eight nesting flows now return lazy, cold RxJS `Observable` values
-- 🧩 Use `firstValueFrom(...)` when migrating Promise-based call sites
-- 🛑 Pass an `AbortSignal` through flow options to cancel cooperatively
+- 📦 Nesting, cut planning, post-processing and review now live in [`@linkiez/dxf-nesting`](https://github.com/linkiez/DXF-Nesting)
+- 🔄 Import `nestDXF`, `calculateErpNesting` and the other nesting APIs from that package, and `review/three` from `@linkiez/dxf-nesting/review/three`
 
 ## Supported Entities
 
