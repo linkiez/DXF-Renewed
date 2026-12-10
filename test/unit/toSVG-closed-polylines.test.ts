@@ -540,6 +540,30 @@ EOF
     expect(svg).toContain('fill="rgb(0, 255, 0)"')
   })
 
+  it('fills a region whose LINE entities are out of order and leaves its inner loop as a hole', async () => {
+    const line = (x1: number, y1: number, x2: number, y2: number): string =>
+      ['0', 'LINE', '8', '0', '10', x1, '20', y1, '11', x2, '21', y2].join('\n')
+    // Outer 100x100 square and inner 20..80 square, sides interleaved and with mixed directions.
+    const entities = [
+      line(0, 0, 100, 0),
+      line(20, 20, 80, 20),
+      line(0, 100, 0, 0),
+      line(80, 80, 80, 20),
+      line(100, 100, 100, 0),
+      line(80, 80, 20, 80),
+      line(100, 100, 0, 100),
+      line(20, 80, 20, 20),
+    ].join('\n')
+    const dxf = `0\nSECTION\n2\nENTITIES\n${entities}\n0\nENDSEC\n0\nEOF\n`
+
+    const svg = toSVG(parseString(dxf), { closedPolylineFill: '#99f6e4' })
+
+    expect(svg.match(/stroke="none"/g)).toHaveLength(1)
+    expect(svg).toContain(
+      '<g fill="#99f6e4" stroke="none"><path d="M0,0L100,0L100,100L0,100Z M20,20L80,20L80,80L20,80Z" fill-rule="evenodd" /></g>',
+    )
+  })
+
   it('orders nested contour rings for evenodd fill', async () => {
     const outer = [
       [0, 0],
