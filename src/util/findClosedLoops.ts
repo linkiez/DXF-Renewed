@@ -60,7 +60,7 @@ const findSegmentsAt = (
  * Finds the closed loops formed by open segments (lines, arcs, open polylines...) whose ends meet,
  * whatever the order and the direction in which the segments are listed.
  *
- * A loop needs at least two segments: one segment that closes on itself is not a loop here.
+ * A single segment that ends where it starts (an open polyline drawn back to its start) is a loop.
  * Segments of chains that never close are ignored.
  *
  * @param segments - Each segment as its sequence of points
@@ -88,7 +88,6 @@ export default function findClosedLoops(
     used[firstIndex] = true
 
     let chain: Point[] = [...first]
-    let joined = 1
 
     while (!isNear(chain[0], chain[chain.length - 1], tolerance)) {
       const tail = chain[chain.length - 1]
@@ -101,10 +100,9 @@ export default function findClosedLoops(
       chain = chain.concat(
         (forward ? segment : [...segment].reverse()).slice(1),
       )
-      joined += 1
     }
 
-    if (joined > 1 && chain.length > 2) loops.push(chain)
+    if (chain.length > 3) loops.push(chain)
   })
 
   return loops

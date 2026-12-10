@@ -79,7 +79,29 @@ describe('findClosedLoops', () => {
     ])
   })
 
-  it('ignores open chains and a single segment that closes on itself', () => {
+  it('ignores open chains and keeps a single segment that closes on itself', () => {
+    const triangle: Segment = [
+      [50, 50],
+      [60, 50],
+      [55, 60],
+      [50, 50],
+    ]
+    const segments: Segment[] = [
+      [
+        [0, 0],
+        [10, 0],
+      ],
+      [
+        [10, 0],
+        [10, 10],
+      ],
+      triangle,
+    ]
+
+    expect(findClosedLoops(segments)).toEqual([triangle])
+  })
+
+  it('joins ends separated by a gap within the tolerance', () => {
     const segments: Segment[] = [
       [
         [0, 0],
@@ -90,13 +112,12 @@ describe('findClosedLoops', () => {
         [10, 10],
       ],
       [
-        [50, 50],
-        [60, 50],
-        [55, 60],
-        [50, 50],
+        [10, 10],
+        [0, 0.01],
       ],
     ]
 
     expect(findClosedLoops(segments)).toEqual([])
+    expect(findClosedLoops(segments, 0.05)).toHaveLength(1)
   })
 })

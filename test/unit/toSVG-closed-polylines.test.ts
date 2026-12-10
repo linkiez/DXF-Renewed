@@ -589,6 +589,131 @@ EOF
     expect(overlay![1]).toMatch(/^M0,0L100,0L100,100L0,100Z M14,90/)
   })
 
+  describe('holes in filled regions', () => {
+    const entitiesDxf = (entities: string[]): string =>
+      `0\nSECTION\n2\nENTITIES\n${entities.join('\n')}\n0\nENDSEC\n0\nEOF\n`
+    const lwpolyline = (points: number[][], closed: boolean, layer = '0') =>
+      [
+        '0',
+        'LWPOLYLINE',
+        '8',
+        layer,
+        '90',
+        points.length,
+        '70',
+        closed ? 1 : 0,
+        ...points.flatMap(([x, y]) => ['10', x, '20', y]),
+      ].join('\n')
+    const circle = (x: number, y: number, r: number, layer = '0') =>
+      ['0', 'CIRCLE', '8', layer, '10', x, '20', y, '40', r].join('\n')
+    const line = (a: number[], b: number[], layer = '0') =>
+      [
+        '0',
+        'LINE',
+        '8',
+        layer,
+        '10',
+        a[0],
+        '20',
+        a[1],
+        '11',
+        b[0],
+        '21',
+        b[1],
+      ].join('\n')
+    const square = (min: number, max: number): number[][] => [
+      [min, min],
+      [max, min],
+      [max, max],
+      [min, max],
+    ]
+    /** Rings of each filled region, in order. */
+    const filledRegions = (entities: string[]): string[][] => {
+      const svg = toSVG(parseString(entitiesDxf(entities)), {
+        closedPolylineFill: '#99f6e4',
+      })
+      return [...svg.matchAll(/<g[^>]*fill="#99f6e4"[^>]*>(.*?)<\/g>/g)].map(
+        ([, inner]) => (/ d="([^"]+)"/.exec(inner)?.[1] ?? '').split(' M'),
+      )
+    }
+
+    it('leaves a CIRCLE inside a closed LWPOLYLINE plate empty', () => {
+      const regions = filledRegions([
+        lwpolyline(square(0, 100), true),
+        circle(50, 50, 10),
+      ])
+
+      expect(regions).toHaveLength(1)
+      expect(regions[0]).toHaveLength(2)
+      expect(regions[0][0]).toBe('M0,0L100,0L100,100L0,100Z')
+    })
+
+    it('leaves a closed LWPOLYLINE inside a closed LWPOLYLINE plate empty', () => {
+      const regions = filledRegions([
+        lwpolyline(square(0, 100), true),
+        lwpolyline(square(40, 60), true),
+      ])
+
+      expect(regions).toEqual([
+        ['M0,0L100,0L100,100L0,100Z', '40,40L60,40L60,60L40,60Z'],
+      ])
+    })
+
+    it('fills an island inside a hole again', () => {
+      const regions = filledRegions([
+        lwpolyline(square(0, 100), true),
+        lwpolyline(square(20, 80), true),
+        lwpolyline(square(40, 60), true),
+      ])
+
+      expect(regions.map((rings) => rings.length)).toEqual([2, 1])
+    })
+
+    it('leaves a hole drawn on another layer empty', () => {
+      const regions = filledRegions([
+        line([0, 0], [100, 0]),
+        line([100, 0], [100, 100]),
+        line([100, 100], [0, 100]),
+        line([0, 100], [0, 0]),
+        circle(50, 50, 10, 'FUROS'),
+      ])
+
+      expect(regions).toHaveLength(1)
+      expect(regions[0]).toHaveLength(2)
+    })
+
+    it('closes a contour whose ends miss each other by less than 0.05 per 1000 units of drawing', () => {
+      const regions = filledRegions([
+        line([0, 0], [100, 0]),
+        line([100, 0], [100, 100]),
+        line([100, 100], [0, 100]),
+        line([0, 100], [0, 0.005]),
+        circle(50, 50, 10),
+      ])
+
+      expect(regions).toHaveLength(1)
+      expect(regions[0]).toHaveLength(2)
+    })
+
+    it('fills an open LWPOLYLINE that ends where it starts', () => {
+      const regions = filledRegions([
+        lwpolyline([...square(0, 100), [0, 0]], false),
+      ])
+
+      expect(regions).toHaveLength(1)
+    })
+
+    it('does not fill the closed polyline element itself, only its region', () => {
+      const svg = toSVG(
+        parseString(entitiesDxf([lwpolyline(square(0, 100), true)])),
+        { closedPolylineFill: '#99f6e4' },
+      )
+
+      expect(svg.match(/fill="#99f6e4"/g)).toHaveLength(1)
+      expect(svg).toContain('<g fill="#99f6e4" stroke="none">')
+    })
+  })
+
   it('orders nested contour rings for evenodd fill', async () => {
     const outer = [
       [0, 0],
