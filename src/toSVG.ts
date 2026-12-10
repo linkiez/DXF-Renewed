@@ -5,6 +5,8 @@ import dimensionToSVG, { getDimensionGeometryBBox } from './dimensionToSVG'
 import entityToPolyline from './entityToPolyline'
 import getRGBForEntity from './getRGBForEntity'
 import escapeXmlText from './util/escapeXmlText'
+import findClosedLoops from './util/findClosedLoops'
+import groupNestedLoops from './util/groupNestedLoops'
 import logger from './util/logger'
 import rgbToColorAttribute from './util/rgbToColorAttribute'
 import rotate from './util/rotate'
@@ -58,10 +60,6 @@ const addFlipXIfApplicable = (
 
 const isPointEqual = (a: [number, number], b: [number, number]): boolean => {
   return a[0] === b[0] && a[1] === b[1]
-}
-
-const isPointNear = (a: [number, number], b: [number, number]): boolean => {
-  return Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6
 }
 
 const buildPolylinePath = (
@@ -170,29 +168,11 @@ const isJoinableOpenEntity = (entity: Entity): boolean => {
   ].includes(entity.type)
 }
 
-const appendJoinableVertices = (
-  chain: [number, number][],
-  segment: [number, number][],
-): [number, number][] | null => {
-  if (chain.length === 0) {
-    return [...segment]
-  }
-
-  const chainTail = chain.slice(-1)[0]
-  const segmentHead = segment[0]
-  const segmentTail = segment.slice(-1)[0]
-
-  if (isPointNear(chainTail, segmentHead)) {
-    return chain.concat(segment.slice(1))
-  }
-
-  if (isPointNear(chainTail, segmentTail)) {
-    return chain.concat([...segment].reverse().slice(1))
-  }
-
-  return null
-}
-
+/**
+ * Fills the regions enclosed by open entities (lines, arcs, open polylines...) whose ends meet,
+ * whatever their order in the file. Loops inside a region are left as holes. Entities only join
+ * others of the same color and layer.
+ */
 const buildOpenEntityFillOverlays = (
   entities: Entity[],
   layers: ParsedDXF['tables']['layers'],
@@ -202,74 +182,43 @@ const buildOpenEntityFillOverlays = (
     return []
   }
 
-  const overlays: string[] = []
-  let chain: [number, number][] = []
-  let chainColor: string | null = null
-  let chainLayer: string | undefined
-  let chainSegments = 0
-  let closedChainIndex = 0
-
-  const flushChain = (): void => {
-    if (
-      chainSegments > 1 &&
-      chain.length > 2 &&
-      isPointNear(chain[0], chain[chain.length - 1])
-    ) {
-      const fillColor =
-        resolveRotatingColor(options.closedPolylineFill, closedChainIndex) ??
-        chainColor
-      if (fillColor) {
-        overlays.push(
-          `<g fill="${fillColor}" stroke="none"><path d="${buildPolylinePath(chain, true)}" fill-rule="evenodd" /></g>`,
-        )
-      }
-      closedChainIndex += 1
-    }
-
-    chain = []
-    chainColor = null
-    chainLayer = undefined
-    chainSegments = 0
-  }
+  const groups = new Map<
+    string,
+    { color: string; segments: [number, number][][] }
+  >()
 
   for (const entity of entities) {
-    if (!isJoinableOpenEntity(entity)) {
-      flushChain()
-      continue
-    }
+    if (!isJoinableOpenEntity(entity)) continue
 
     const segment = entityToPolyline(entity as never)
-    if (segment.length < 2) {
-      flushChain()
-      continue
-    }
+    if (segment.length < 2) continue
 
     const color = rgbToColorAttribute(getRGBForEntity(layers, entity))
-    const sameStyle =
-      chain.length === 0 ||
-      (chainColor === color && chainLayer === entity.layer)
-    const nextChain = sameStyle ? appendJoinableVertices(chain, segment) : null
-
-    if (!sameStyle || nextChain === null) {
-      flushChain()
-      chain = [...segment]
-      chainColor = color
-      chainLayer = entity.layer
-      chainSegments = 1
-      continue
-    }
-
-    chain = nextChain
-    chainColor = color
-    chainLayer = entity.layer
-    chainSegments += 1
-
-    if (isPointNear(chain[0], chain[chain.length - 1])) {
-      flushChain()
+    const key = `${color}|${entity.layer ?? ''}`
+    const group = groups.get(key)
+    if (group) {
+      group.segments.push(segment)
+    } else {
+      groups.set(key, { color, segments: [segment] })
     }
   }
 
-  flushChain()
+  const overlays: string[] = []
+  let regionIndex = 0
+
+  for (const { color, segments } of groups.values()) {
+    for (const region of groupNestedLoops(findClosedLoops(segments))) {
+      const fillColor =
+        resolveRotatingColor(options.closedPolylineFill, regionIndex) ?? color
+      if (fillColor) {
+        overlays.push(
+          `<g fill="${fillColor}" stroke="none"><path d="${buildEvenOddPath(region)}" fill-rule="evenodd" /></g>`,
+        )
+      }
+      regionIndex += 1
+    }
+  }
+
   return overlays
 }
 
