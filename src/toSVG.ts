@@ -1,5 +1,6 @@
 import { Box2 } from 'vecks'
 
+import applyTransforms from './applyTransforms'
 import denormalise from './denormalise'
 import dimensionToSVG, { getDimensionGeometryBBox } from './dimensionToSVG'
 import entityToPolyline from './entityToPolyline'
@@ -117,11 +118,7 @@ const buildEntityGroupMarkup = (
   element: string,
   closedPolygonIndex: number,
 ): string => {
-  const isClosed = isClosedPolylineEntity(entity)
-  const closedFill = isClosed
-    ? resolveRotatingColor(options.closedPolylineFill, closedPolygonIndex)
-    : undefined
-  const closedStroke = isClosed
+  const closedStroke = isClosedPolylineEntity(entity)
     ? resolveRotatingColor(options.closedPolylineStroke, closedPolygonIndex)
     : undefined
   const strokeColor = closedStroke ?? color
@@ -133,12 +130,7 @@ const buildEntityGroupMarkup = (
   ) {
     return `<g fill="${color}" stroke="none" ${handleAttr}>${element}</g>`
   }
-  if (isClosed && closedFill) {
-    return `<g stroke="${strokeColor}" fill="${closedFill}" ${handleAttr}>${element}</g>`
-  }
-  if (isClosed && options.fillClosedPolylines) {
-    return `<g stroke="${strokeColor}" fill="${color}" ${handleAttr}>${element}</g>`
-  }
+  // Closed shapes are filled by the region overlays, so their holes stay empty.
   return `<g stroke="${strokeColor}" ${handleAttr}>${element}</g>`
 }
 
@@ -185,12 +177,94 @@ const isJoinableOpenEntity = (entity: Entity): boolean => {
   ].includes(entity.type)
 }
 
+/** Largest gap between two ends that still close a contour, per metre of drawing (0.05 mm/m). */
+const GAP_TOLERANCE_PER_UNIT = 0.05 / 1000
+const MIN_GAP_TOLERANCE = 1e-6
+
+/** Gap tolerance proportional to the size of the drawing. */
+const gapToleranceFor = (rings: Array<Array<[number, number]>>): number => {
+  const bbox = pointsToBox(rings)
+  if (!bbox.valid) return MIN_GAP_TOLERANCE
+  const diagonal = Math.hypot(bbox.max.x - bbox.min.x, bbox.max.y - bbox.min.y)
+  return Math.max(MIN_GAP_TOLERANCE, diagonal * GAP_TOLERANCE_PER_UNIT)
+}
+
+type Ring = [number, number][]
+
+/** Closed shapes and open entities grouped by color and layer, with the fill color of each ring. */
+interface FillShapes {
+  closedShapes: Ring[]
+  openGroups: Map<string, { color: string; segments: Ring[] }>
+  colorOf: Map<Ring, string>
+}
+
+/** The entity as points in drawing coordinates, block transforms applied. */
+const entityPoints = (entity: Entity): Ring =>
+  applyTransforms(entityToPolyline(entity as never), entity.transforms)
+
+const collectFillShapes = (
+  entities: Entity[],
+  layers: ParsedDXF['tables']['layers'],
+): FillShapes => {
+  const shapes: FillShapes = {
+    closedShapes: [],
+    openGroups: new Map(),
+    colorOf: new Map(),
+  }
+
+  for (const entity of entities) {
+    const isClosed = isClosedShapeEntity(entity)
+    const points =
+      isClosed || isJoinableOpenEntity(entity) ? entityPoints(entity) : []
+    if (points.length < (isClosed ? 3 : 2)) continue
+
+    const color = rgbToColorAttribute(getRGBForEntity(layers, entity))
+    if (isClosed) {
+      shapes.closedShapes.push(points)
+      shapes.colorOf.set(points, color)
+      continue
+    }
+
+    const key = `${color}|${entity.layer ?? ''}`
+    const group = shapes.openGroups.get(key) ?? { color, segments: [] }
+    group.segments.push(points)
+    shapes.openGroups.set(key, group)
+  }
+
+  return shapes
+}
+
+/** Closed shapes followed by the loops formed by open entities of the same color and layer. */
+const collectLoops = ({
+  closedShapes,
+  openGroups,
+  colorOf,
+}: FillShapes): Ring[] => {
+  const groups = [...openGroups.values()]
+  const tolerance = gapToleranceFor([
+    ...closedShapes,
+    ...groups.flatMap(({ segments }) => segments),
+  ])
+  const loops = [...closedShapes]
+
+  for (const { color, segments } of groups) {
+    for (const loop of findClosedLoops(segments, tolerance)) {
+      loops.push(loop)
+      colorOf.set(loop, color)
+    }
+  }
+
+  return loops
+}
+
 /**
- * Fills the regions enclosed by open entities (lines, arcs, open polylines...) whose ends meet,
- * whatever their order in the file. Loops and closed shapes (circles, closed polylines) inside a
- * region are left as holes. Entities only join others of the same color and layer.
+ * Fills the regions of the drawing with the even-odd rule: closed shapes (circles, closed
+ * polylines, full ellipses) and loops of open entities (lines, arcs, open polylines...) whose ends
+ * meet, in any order and with a small drawing gap, are nested; each loop inside a filled region is
+ * a hole, and a loop inside a hole is filled again. Open entities only join others of the same
+ * color and layer, but holes come from any layer.
  */
-const buildOpenEntityFillOverlays = (
+const buildFillOverlays = (
   entities: Entity[],
   layers: ParsedDXF['tables']['layers'],
   options: ToSVGOptions,
@@ -199,55 +273,18 @@ const buildOpenEntityFillOverlays = (
     return []
   }
 
-  const groups = new Map<
-    string,
-    {
-      color: string
-      segments: [number, number][][]
-      closedShapes: [number, number][][]
-    }
-  >()
+  const shapes = collectFillShapes(entities, layers)
 
-  for (const entity of entities) {
-    const isOpen = isJoinableOpenEntity(entity)
-    if (!isOpen && !isClosedShapeEntity(entity)) continue
-
-    const points = entityToPolyline(entity as never)
-    if (points.length < 2) continue
-
-    const color = rgbToColorAttribute(getRGBForEntity(layers, entity))
-    const key = `${color}|${entity.layer ?? ''}`
-    let group = groups.get(key)
-    if (!group) {
-      group = { color, segments: [], closedShapes: [] }
-      groups.set(key, group)
-    }
-    if (isOpen) {
-      group.segments.push(points)
-    } else {
-      group.closedShapes.push(points)
-    }
-  }
-
-  const overlays: string[] = []
-  let regionIndex = 0
-
-  for (const { color, segments, closedShapes } of groups.values()) {
-    const loops = findClosedLoops(segments)
-    if (loops.length === 0) continue
-    for (const region of groupNestedLoops(loops, closedShapes)) {
-      const fillColor =
-        resolveRotatingColor(options.closedPolylineFill, regionIndex) ?? color
-      if (fillColor) {
-        overlays.push(
+  return groupNestedLoops(collectLoops(shapes)).flatMap((region, index) => {
+    const fillColor =
+      resolveRotatingColor(options.closedPolylineFill, index) ??
+      shapes.colorOf.get(region[0])
+    return fillColor
+      ? [
           `<g fill="${fillColor}" stroke="none"><path d="${buildEvenOddPath(region)}" fill-rule="evenodd" /></g>`,
-        )
-      }
-      regionIndex += 1
-    }
-  }
-
-  return overlays
+        ]
+      : []
+  })
 }
 
 const pointsToBox = (rings: Array<Array<[number, number]>>): Box2 => {
@@ -1102,7 +1139,7 @@ export default function toSVG(
 ): string {
   const entities = denormalise(parsed)
   const dimStyles = parsed.tables.dimStyles
-  const fillOverlays = buildOpenEntityFillOverlays(
+  const fillOverlays = buildFillOverlays(
     entities,
     parsed.tables.layers,
     options,
