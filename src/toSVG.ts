@@ -153,8 +153,25 @@ const isSolidHatchEntity = (entity: Entity): entity is HatchEntity => {
   )
 }
 
+/** Whether the entity is a closed shape by itself (circle, full ellipse, closed polyline). */
+const isClosedShapeEntity = (entity: Entity): boolean => {
+  if (entity.type === 'CIRCLE') return true
+  if (entity.type === 'ELLIPSE') {
+    const { startAngle, endAngle } = entity as {
+      startAngle?: number
+      endAngle?: number
+    }
+    return (
+      startAngle === undefined ||
+      endAngle === undefined ||
+      Math.abs(Math.abs(endAngle - startAngle) - 2 * Math.PI) < 1e-9
+    )
+  }
+  return isClosedPolylineEntity(entity)
+}
+
 const isJoinableOpenEntity = (entity: Entity): boolean => {
-  if (isClosedPolylineEntity(entity)) {
+  if (isClosedShapeEntity(entity)) {
     return false
   }
 
@@ -170,8 +187,8 @@ const isJoinableOpenEntity = (entity: Entity): boolean => {
 
 /**
  * Fills the regions enclosed by open entities (lines, arcs, open polylines...) whose ends meet,
- * whatever their order in the file. Loops inside a region are left as holes. Entities only join
- * others of the same color and layer.
+ * whatever their order in the file. Loops and closed shapes (circles, closed polylines) inside a
+ * region are left as holes. Entities only join others of the same color and layer.
  */
 const buildOpenEntityFillOverlays = (
   entities: Entity[],
@@ -184,30 +201,41 @@ const buildOpenEntityFillOverlays = (
 
   const groups = new Map<
     string,
-    { color: string; segments: [number, number][][] }
+    {
+      color: string
+      segments: [number, number][][]
+      closedShapes: [number, number][][]
+    }
   >()
 
   for (const entity of entities) {
-    if (!isJoinableOpenEntity(entity)) continue
+    const isOpen = isJoinableOpenEntity(entity)
+    if (!isOpen && !isClosedShapeEntity(entity)) continue
 
-    const segment = entityToPolyline(entity as never)
-    if (segment.length < 2) continue
+    const points = entityToPolyline(entity as never)
+    if (points.length < 2) continue
 
     const color = rgbToColorAttribute(getRGBForEntity(layers, entity))
     const key = `${color}|${entity.layer ?? ''}`
-    const group = groups.get(key)
-    if (group) {
-      group.segments.push(segment)
+    let group = groups.get(key)
+    if (!group) {
+      group = { color, segments: [], closedShapes: [] }
+      groups.set(key, group)
+    }
+    if (isOpen) {
+      group.segments.push(points)
     } else {
-      groups.set(key, { color, segments: [segment] })
+      group.closedShapes.push(points)
     }
   }
 
   const overlays: string[] = []
   let regionIndex = 0
 
-  for (const { color, segments } of groups.values()) {
-    for (const region of groupNestedLoops(findClosedLoops(segments))) {
+  for (const { color, segments, closedShapes } of groups.values()) {
+    const loops = findClosedLoops(segments)
+    if (loops.length === 0) continue
+    for (const region of groupNestedLoops(loops, closedShapes)) {
       const fillColor =
         resolveRotatingColor(options.closedPolylineFill, regionIndex) ?? color
       if (fillColor) {

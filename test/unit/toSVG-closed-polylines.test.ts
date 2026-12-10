@@ -564,6 +564,31 @@ EOF
     )
   })
 
+  it('leaves a CIRCLE inside a region of LINE and ARC entities as a hole', async () => {
+    const line = (x1: number, y1: number, x2: number, y2: number): string =>
+      ['0', 'LINE', '8', '0', '10', x1, '20', y1, '11', x2, '21', y2].join('\n')
+    const circle = ['0', 'CIRCLE', '8', '0', '10', 10, '20', 90, '40', 4].join(
+      '\n',
+    )
+    const entities = [
+      line(0, 0, 100, 0),
+      circle,
+      line(100, 0, 100, 100),
+      line(100, 100, 0, 100),
+      line(0, 100, 0, 0),
+    ].join('\n')
+    const dxf = `0\nSECTION\n2\nENTITIES\n${entities}\n0\nENDSEC\n0\nEOF\n`
+
+    const svg = toSVG(parseString(dxf), { closedPolylineFill: '#99f6e4' })
+
+    const overlay = svg.match(
+      /<g fill="#99f6e4" stroke="none"><path d="([^"]+)" fill-rule="evenodd" \/><\/g>/,
+    )
+    expect(overlay).not.toBeNull()
+    expect(overlay![1].split(' M')).toHaveLength(2)
+    expect(overlay![1]).toMatch(/^M0,0L100,0L100,100L0,100Z M14,90/)
+  })
+
   it('orders nested contour rings for evenodd fill', async () => {
     const outer = [
       [0, 0],
