@@ -86,6 +86,8 @@ const handlers: Record<string, EntityHandler> = [
   acc[mod.TYPE] = mod
   return acc
 }, {} as Record<string, EntityHandler>)
+// CAD programs write the MLEADER with this name.
+handlers.MULTILEADER = mleader
 
 /**
  * Parses entities from DXF tuples

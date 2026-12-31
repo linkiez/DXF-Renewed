@@ -130,6 +130,7 @@ Many common DXF entities are **parsed and rendered to SVG**. Some entities are p
 - ✅ **XLINE** - Rendered as polylines (finite fallback)
 - ✅ **WIPEOUT** - Rendered as outline fallback (masking not yet implemented)
 - ✅ **LEADER** - Rendered as an SVG path
+- ✅ **MLEADER / MULTILEADER** - Leader lines, closed arrowheads and text (other arrow blocks and block contents are not drawn)
 - ✅ **TOLERANCE** - Rendered with SVG text fallback
 - ✅ **SHAPE** - Rendered with SVG text fallback
 - ✅ **HATCH** - Solid boundary loops rendered as evenodd SVG paths with hole support
@@ -141,7 +142,6 @@ Many common DXF entities are **parsed and rendered to SVG**. Some entities are p
 - ⚠️ **POINT** - Parsed but currently not rendered to SVG
 - ⚠️ **3DFACE** - Parsed but currently not rendered to SVG
 - ✅ **ATTRIB** - Values of block attributes, such as title block fields (ATTDEF is parsed, not rendered)
-- ⚠️ **MLEADER** - Parsed but not rendered to SVG
 - ⚠️ **OLEFRAME** - Parsed but not rendered to SVG
 - ⚠️ **REGION** - Parsed but not rendered to SVG
 - ⚠️ **TABLE** - Parsed but not rendered to SVG

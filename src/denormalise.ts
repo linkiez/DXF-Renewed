@@ -13,6 +13,7 @@ import type {
     ImageEntity,
     InsertEntity,
     LineEntity,
+    MLeaderEntity,
     MTextEntity,
     ParsedDXF,
     PolylineEntity,
@@ -116,6 +117,15 @@ function adjustImageForBlockBasePoint(entity: Entity, block: Block): void {
   image.insertionPoint.y -= block.y
 }
 
+function adjustMLeaderForBlockBasePoint(entity: Entity, block: Block): void {
+  const { insertionPoint, leaderLines = [] } = entity as MLeaderEntity
+  for (const point of [insertionPoint, ...leaderLines.flat()]) {
+    if (!point) continue
+    point.x -= block.x
+    point.y -= block.y
+  }
+}
+
 const BLOCK_BASEPOINT_ADJUSTERS: Record<string, BlockBasePointAdjuster> = {
   LINE: adjustLineForBlockBasePoint,
   LWPOLYLINE: adjustPolylineForBlockBasePoint,
@@ -127,6 +137,7 @@ const BLOCK_BASEPOINT_ADJUSTERS: Record<string, BlockBasePointAdjuster> = {
   TEXT: adjustTextForBlockBasePoint,
   ATTRIB: adjustAttribForBlockBasePoint,
   MTEXT: adjustMTextForBlockBasePoint,
+  MLEADER: adjustMLeaderForBlockBasePoint,
   DIMENSION: adjustDimensionForBlockBasePoint,
   IMAGE: adjustImageForBlockBasePoint,
 }
