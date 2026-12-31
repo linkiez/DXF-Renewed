@@ -130,9 +130,12 @@ Many common DXF entities are **parsed and rendered to SVG**. Some entities are p
 - ✅ **XLINE** - Rendered as polylines (finite fallback)
 - ✅ **WIPEOUT** - Rendered as outline fallback (masking not yet implemented)
 - ✅ **LEADER** - Rendered as an SVG path
+- ✅ **MLEADER / MULTILEADER** - Leader lines, closed arrowheads and text (other arrow blocks and block contents are not drawn)
 - ✅ **TOLERANCE** - Rendered with SVG text fallback
 - ✅ **SHAPE** - Rendered with SVG text fallback
 - ✅ **HATCH** - Solid boundary loops rendered as evenodd SVG paths with hole support
+
+> **Linetypes:** dashes and dots of LINE, ARC, CIRCLE, ELLIPSE, SPLINE and polylines are drawn from the LTYPE table, by entity or by layer, with `$LTSCALE` and the scale of the entity. Texts and shapes inside a linetype are not drawn, and an entity with more than 1000 repetitions stays solid.
 
 > **INSERT note:** INSERT is supported via denormalisation. The library expands INSERT entities into their referenced BLOCK contents and then renders the resulting entities with transforms applied.
 
@@ -141,7 +144,6 @@ Many common DXF entities are **parsed and rendered to SVG**. Some entities are p
 - ⚠️ **POINT** - Parsed but currently not rendered to SVG
 - ⚠️ **3DFACE** - Parsed but currently not rendered to SVG
 - ✅ **ATTRIB** - Values of block attributes, such as title block fields (ATTDEF is parsed, not rendered)
-- ⚠️ **MLEADER** - Parsed but not rendered to SVG
 - ⚠️ **OLEFRAME** - Parsed but not rendered to SVG
 - ⚠️ **REGION** - Parsed but not rendered to SVG
 - ⚠️ **TABLE** - Parsed but not rendered to SVG

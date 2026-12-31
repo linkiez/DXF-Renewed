@@ -4,6 +4,7 @@ import applyTransforms from './applyTransforms'
 import denormalise from './denormalise'
 import getDimensionBlockEntities from './dimensionBlock'
 import dimensionToSVG, { getDimensionGeometryBBox } from './dimensionToSVG'
+import entityToDashes from './entityToDashes'
 import entityToPolyline from './entityToPolyline'
 import getRGBForEntity from './getRGBForEntity'
 import escapeXmlText from './util/escapeXmlText'
@@ -137,6 +138,9 @@ const buildEntityGroupMarkup = (
     isSolidHatchEntity(entity)
   ) {
     return `<g fill="${color}" stroke="none" ${handleAttr}>${element}</g>`
+  }
+  if (entity.type === 'MLEADER') {
+    return `<g fill="${color}" stroke="${color}" ${handleAttr}>${element}</g>`
   }
   // Closed shapes are filled by the region overlays, so their holes stay empty.
   return `<g stroke="${strokeColor}" ${handleAttr}>${element}</g>`
@@ -475,23 +479,84 @@ const leader = (entity: LeaderEntity): BoundsAndElement | null => {
   )
 }
 
-/**
- * Minimal MLEADER fallback: render its extracted text at its insertion point.
- * ponytail: nested leader vertices and MTEXT formatting remain unsupported;
- * retain the raw text until those structures are parsed explicitly.
- */
-const mleader = (entity: MLeaderEntity): BoundsAndElement => {
-  const x = entity.insertionPoint?.x ?? 0
-  const y = entity.insertionPoint?.y ?? 0
-  const height = entity.textHeight ?? 1
-  const content = entity.text ?? ''
-  const textWidth = content.length * height * 0.6
-  const bbox = new Box2()
-    .expandByPoint({ x, y })
-    .expandByPoint({ x: x + textWidth, y: y + height })
-  const element = `<text x="${x}" y="${y}" font-size="${height}" stroke="none" transform="scale(1,-1) translate(0 ${-2 * y})">${escapeXmlText(content)}</text>`
+/** Half of the width of an arrowhead relative to its length. */
+const ARROW_HALF_WIDTH = 1 / 6
 
-  return transformBoundingBoxAndElement(bbox, element, entity.transforms ?? [])
+/**
+ * A line of an MLEADER, from the base of its closed arrowhead.
+ * ponytail: every arrowhead is drawn as the default one and a spline leader as
+ * straight lines; the arrow blocks need the handles of the block records.
+ */
+const leaderLineToSVG = (
+  points: Array<{ x: number; y: number }>,
+  arrowSize: number,
+): string => {
+  const [tip, next, ...rest] = points
+  const length = Math.hypot(next.x - tip.x, next.y - tip.y)
+  const hasArrow = arrowSize > 0 && length > arrowSize
+  const base = hasArrow
+    ? {
+        x: tip.x + ((next.x - tip.x) / length) * arrowSize,
+        y: tip.y + ((next.y - tip.y) / length) * arrowSize,
+      }
+    : tip
+  // One stroke for each segment: a bent line has no area, even if a style fills it.
+  const vertices = [base, next, ...rest]
+  const d = vertices
+    .slice(1)
+    .map(({ x, y }, i) => `M${vertices[i].x},${vertices[i].y}L${x},${y}`)
+    .join('')
+  const line = `<path d="${d}" fill="none" />`
+  if (!hasArrow) return line
+
+  const dx = (base.y - tip.y) * ARROW_HALF_WIDTH
+  const dy = (tip.x - base.x) * ARROW_HALF_WIDTH
+  const arrow = buildPolylinePath(
+    [
+      [tip.x, tip.y],
+      [base.x + dx, base.y + dy],
+      [base.x - dx, base.y - dy],
+    ],
+    true,
+  )
+  return `${line}<path d="${arrow}" />`
+}
+
+/** Draws the text, the leader lines and the arrowheads of an MLEADER. */
+const mleader = (entity: MLeaderEntity): BoundsAndElement => {
+  const { textDirection, leaderLines } = entity
+  const bbox = new Box2()
+  const elements: string[] = []
+
+  for (const points of leaderLines ?? []) {
+    if (points.length < 2) continue
+    for (const { x, y } of points) bbox.expandByPoint({ x, y })
+    elements.push(leaderLineToSVG(points, entity.arrowSize ?? 0))
+  }
+
+  if (entity.text) {
+    const drawn = textToSVG({
+      x: entity.insertionPoint?.x ?? 0,
+      y: entity.insertionPoint?.y ?? 0,
+      height: entity.textHeight ?? 1,
+      rotation: textDirection
+        ? (Math.atan2(textDirection.y, textDirection.x) * 180) / Math.PI
+        : 0,
+      lines: mtextToPlainLines(entity.text),
+      anchor: (['start', 'middle', 'end'] as const)[
+        (entity.textAlignment ?? 1) - 1
+      ],
+      vertical: leaderLines ? 'top' : 'baseline',
+    })
+    bbox.expandByPoint(drawn.bbox.min).expandByPoint(drawn.bbox.max)
+    elements.push(drawn.element)
+  }
+
+  return transformBoundingBoxAndElement(
+    bbox,
+    elements.join(''),
+    entity.transforms ?? [],
+  )
 }
 
 /**
@@ -1172,17 +1237,33 @@ const entityToBoundsAndElement = (
   }
 }
 
+/** Replaces the solid drawing of an entity by the dashes of its linetype. */
+const applyLinetype = (
+  entity: Entity,
+  parsed: ParsedDXF,
+  drawn: BoundsAndElement | null,
+): BoundsAndElement | null => {
+  const dashes = drawn && entityToDashes(entity, parsed)
+  if (!dashes) return drawn
+  const d = dashes.map((dash) => buildPolylinePath(dash)).join('')
+  return { bbox: drawn.bbox, element: `<path d="${d}" />` }
+}
+
 /** Draws the dimension as the CAD did, from the entities of its block. */
 const dimensionBlockToSVG = (
   blockEntities: Entity[],
-  layers: ParsedDXF['tables']['layers'],
-  dimStyles: ParsedDXF['tables']['dimStyles'],
+  parsed: ParsedDXF,
   options: ToSVGOptions,
 ): BoundsAndElement => {
+  const { layers, dimStyles } = parsed.tables
   const bbox = new Box2()
   const elements: string[] = []
   for (const entity of blockEntities) {
-    const drawn = entityToBoundsAndElement(entity, dimStyles, options)
+    const drawn = applyLinetype(
+      entity,
+      parsed,
+      entityToBoundsAndElement(entity, dimStyles, options),
+    )
     if (!drawn) continue
     if (drawn.bbox.valid) {
       bbox.expandByPoint(drawn.bbox.min)
@@ -1213,12 +1294,7 @@ export default function toSVG(
     )) {
       dimensionDrawings.set(
         entity,
-        dimensionBlockToSVG(
-          blockEntities,
-          parsed.tables.layers,
-          dimStyles,
-          options,
-        ),
+        dimensionBlockToSVG(blockEntities, parsed, options),
       )
     }
   }
@@ -1270,7 +1346,11 @@ export default function toSVG(
       const rgb = getRGBForEntity(parsed.tables.layers, entity)
       const boundsAndElement =
         dimensionDrawings.get(entity) ??
-        entityToBoundsAndElement(entity, dimStyles, options, viewport)
+        applyLinetype(
+          entity,
+          parsed,
+          entityToBoundsAndElement(entity, dimStyles, options, viewport),
+        )
       // Ignore entities that don't produce SVG elements or have unsupported types
       if (boundsAndElement) {
         const { bbox, element } = boundsAndElement

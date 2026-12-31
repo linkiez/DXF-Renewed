@@ -28,6 +28,8 @@ export interface ParsedHeader {
   insUnits?: string | number
   /** Dimension arrow size */
   dimArrowSize?: string | number | Record<string, unknown>
+  /** Global linetype scale */
+  ltScale?: string | number
 }
 
 /**

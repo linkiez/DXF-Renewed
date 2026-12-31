@@ -20,6 +20,7 @@ const process = (tuples: DXFTuple[]): PolylineEntity => {
       switch (type) {
         case 70:
           entity.closed = ((value as number) & 1) === 1
+          if ((value as number) & 128) entity.continuousLinetype = true
           break
         case 10:
           vertex = {

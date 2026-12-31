@@ -13,6 +13,7 @@ import type {
     ImageEntity,
     InsertEntity,
     LineEntity,
+    MLeaderEntity,
     MTextEntity,
     ParsedDXF,
     PolylineEntity,
@@ -116,6 +117,15 @@ function adjustImageForBlockBasePoint(entity: Entity, block: Block): void {
   image.insertionPoint.y -= block.y
 }
 
+function adjustMLeaderForBlockBasePoint(entity: Entity, block: Block): void {
+  const { insertionPoint, leaderLines = [] } = entity as MLeaderEntity
+  for (const point of [insertionPoint, ...leaderLines.flat()]) {
+    if (!point) continue
+    point.x -= block.x
+    point.y -= block.y
+  }
+}
+
 const BLOCK_BASEPOINT_ADJUSTERS: Record<string, BlockBasePointAdjuster> = {
   LINE: adjustLineForBlockBasePoint,
   LWPOLYLINE: adjustPolylineForBlockBasePoint,
@@ -127,6 +137,7 @@ const BLOCK_BASEPOINT_ADJUSTERS: Record<string, BlockBasePointAdjuster> = {
   TEXT: adjustTextForBlockBasePoint,
   ATTRIB: adjustAttribForBlockBasePoint,
   MTEXT: adjustMTextForBlockBasePoint,
+  MLEADER: adjustMLeaderForBlockBasePoint,
   DIMENSION: adjustDimensionForBlockBasePoint,
   IMAGE: adjustImageForBlockBasePoint,
 }
@@ -163,9 +174,27 @@ function computeRectangularArrayVectors(insert: InsertEntity): {
   }
 }
 
+/**
+ * The entity takes the layer of the insert, but keeps the linetype it had in its
+ * own layer. Layer 0 and BYBLOCK take the linetype of the insert.
+ */
+function resolveLineTypeName(
+  entity: Entity,
+  insert: InsertEntity,
+  layers: ParsedDXF['tables']['layers'] | undefined,
+): string | undefined {
+  const name = entity.lineTypeName?.toUpperCase()
+  if (name === 'BYBLOCK') return insert.lineTypeName ?? 'BYLAYER'
+  if (name && name !== 'BYLAYER') return entity.lineTypeName
+  if (!entity.layer || entity.layer === '0') return entity.lineTypeName
+  const layerName = layers?.[entity.layer]?.lineTypeName
+  return layerName === undefined ? entity.lineTypeName : String(layerName)
+}
+
 function expandInsert(
   insert: InsertEntity,
   blocksByName: Record<string, Block>,
+  layers: ParsedDXF['tables']['layers'] | undefined,
   transforms: Transform[],
   gatherEntities: (entities: Entity[], transforms: Transform[]) => Entity[],
 ): Entity[] {
@@ -200,6 +229,8 @@ function expandInsert(
       // Use the insert layer
       const blockEntities = block.entities.map((be: Entity) => {
         const be2 = cloneDeep(be)
+        const lineTypeName = resolveLineTypeName(be, insert, layers)
+        if (lineTypeName) be2.lineTypeName = lineTypeName
         be2.layer = insert.layer
         applyBlockBasePointAdjustment(be2, block)
         return be2
@@ -229,7 +260,13 @@ export default function denormalise(parseResult: ParsedDXF): Entity[] {
     for (const e of entities) {
       if (e.type === 'INSERT') {
         current.push(
-          ...expandInsert(e as InsertEntity, blocksByName, transforms, gatherEntities),
+          ...expandInsert(
+            e as InsertEntity,
+            blocksByName,
+            parseResult.tables?.layers,
+            transforms,
+            gatherEntities,
+          ),
         )
       } else {
         // Top-level entity. Clone and add the transforms

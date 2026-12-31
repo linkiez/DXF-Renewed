@@ -14,6 +14,8 @@ export interface PolylineEntity extends BaseEntity {
   type: 'POLYLINE' | 'LWPOLYLINE'
   vertices: Vertex[]
   closed?: boolean
+  /** The linetype goes around the vertices instead of starting again at each one */
+  continuousLinetype?: boolean
   polygonMesh?: boolean
   polyfaceMesh?: boolean
   thickness?: number
