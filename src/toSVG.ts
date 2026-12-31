@@ -4,6 +4,7 @@ import applyTransforms from './applyTransforms'
 import denormalise from './denormalise'
 import getDimensionBlockEntities from './dimensionBlock'
 import dimensionToSVG, { getDimensionGeometryBBox } from './dimensionToSVG'
+import entityToDashes from './entityToDashes'
 import entityToPolyline from './entityToPolyline'
 import getRGBForEntity from './getRGBForEntity'
 import escapeXmlText from './util/escapeXmlText'
@@ -1236,17 +1237,33 @@ const entityToBoundsAndElement = (
   }
 }
 
+/** Replaces the solid drawing of an entity by the dashes of its linetype. */
+const applyLinetype = (
+  entity: Entity,
+  parsed: ParsedDXF,
+  drawn: BoundsAndElement | null,
+): BoundsAndElement | null => {
+  const dashes = drawn && entityToDashes(entity, parsed)
+  if (!dashes) return drawn
+  const d = dashes.map((dash) => buildPolylinePath(dash)).join('')
+  return { bbox: drawn.bbox, element: `<path d="${d}" />` }
+}
+
 /** Draws the dimension as the CAD did, from the entities of its block. */
 const dimensionBlockToSVG = (
   blockEntities: Entity[],
-  layers: ParsedDXF['tables']['layers'],
-  dimStyles: ParsedDXF['tables']['dimStyles'],
+  parsed: ParsedDXF,
   options: ToSVGOptions,
 ): BoundsAndElement => {
+  const { layers, dimStyles } = parsed.tables
   const bbox = new Box2()
   const elements: string[] = []
   for (const entity of blockEntities) {
-    const drawn = entityToBoundsAndElement(entity, dimStyles, options)
+    const drawn = applyLinetype(
+      entity,
+      parsed,
+      entityToBoundsAndElement(entity, dimStyles, options),
+    )
     if (!drawn) continue
     if (drawn.bbox.valid) {
       bbox.expandByPoint(drawn.bbox.min)
@@ -1277,12 +1294,7 @@ export default function toSVG(
     )) {
       dimensionDrawings.set(
         entity,
-        dimensionBlockToSVG(
-          blockEntities,
-          parsed.tables.layers,
-          dimStyles,
-          options,
-        ),
+        dimensionBlockToSVG(blockEntities, parsed, options),
       )
     }
   }
@@ -1334,7 +1346,11 @@ export default function toSVG(
       const rgb = getRGBForEntity(parsed.tables.layers, entity)
       const boundsAndElement =
         dimensionDrawings.get(entity) ??
-        entityToBoundsAndElement(entity, dimStyles, options, viewport)
+        applyLinetype(
+          entity,
+          parsed,
+          entityToBoundsAndElement(entity, dimStyles, options, viewport),
+        )
       // Ignore entities that don't produce SVG elements or have unsupported types
       if (boundsAndElement) {
         const { bbox, element } = boundsAndElement

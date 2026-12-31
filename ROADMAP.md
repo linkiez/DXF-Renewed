@@ -24,8 +24,8 @@ Last updated: 2026-09-11
 - M1 — DXF Format & Section-Level Compliance: ongoing (incremental hardening as fixtures demand).
 - M2 — TABLES Coverage (2D-Relevant): done (LAYER, LTYPE, STYLE, VPORT, DIMSTYLE plus APPID, BLOCK_RECORD, UCS, VIEW).
 - M3 — OBJECTS Coverage (2D-Relevant): done (LAYOUT (partial), DICTIONARY, XRECORD, DIMASSOC, FIELD, IMAGEDEF (+ reactor), UNDERLAY definitions, TABLESTYLE, GROUP).
-- M4 — ENTITIES: Complete 2D Set: done (all 2D entities parsed; POLYLINE/VERTEX/SEQEND sequencing hardened; HATCH solid-loop SVG rendering; MLEADER/TABLE text fallbacks; REGION parse-only with ACIS data storage).
-- M5 — Rendering Parity (toPolylines / toSVG): done (TRACE filled path; LEADER polylines; RAY/XLINE finite fallback; SHAPE text fallback; IMAGE dashed placeholder; UNDERLAY dashed placeholder; MLINE axis segment; MLEADER text; OLEFRAME/OLE2FRAME dashed rectangle; closed POLYLINE/LWPOLYLINE fill; solid HATCH evenodd holes; configurable SVG stroke-width scaling; DIMENSION stroke-width scaling).
+- M4 — ENTITIES: Complete 2D Set: done (all 2D entities parsed; POLYLINE/VERTEX/SEQEND sequencing hardened; HATCH solid-loop SVG rendering; TABLE text fallback; REGION parse-only with ACIS data storage).
+- M5 — Rendering Parity (toPolylines / toSVG): done (TRACE filled path; LEADER polylines; RAY/XLINE finite fallback; SHAPE text fallback; IMAGE dashed placeholder; UNDERLAY dashed placeholder; MLINE axis segment; MLEADER leader lines, arrowheads and text; linetype dashes; OLEFRAME/OLE2FRAME dashed rectangle; closed POLYLINE/LWPOLYLINE fill; solid HATCH evenodd holes; configurable SVG stroke-width scaling; DIMENSION stroke-width scaling).
 
 ## References
 

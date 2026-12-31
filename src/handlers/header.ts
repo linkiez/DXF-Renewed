@@ -1,7 +1,7 @@
 import type { DXFTuple, ParsedHeader } from '../types'
 
 export default function parseHeader(tuples: DXFTuple[]): ParsedHeader {
-  let state: 'measurement' | 'insUnits' | 'extMin' | 'extMax' | 'dimArrowSize' | undefined
+  let state: 'measurement' | 'insUnits' | 'extMin' | 'extMax' | 'dimArrowSize' | 'ltScale' | undefined
   const header: ParsedHeader = {}
 
   for (const tuple of tuples) {
@@ -28,6 +28,9 @@ export default function parseHeader(tuples: DXFTuple[]): ParsedHeader {
       case '$DIMASZ':
         header.dimArrowSize = {}
         state = 'dimArrowSize'
+        break
+      case '$LTSCALE':
+        state = 'ltScale'
         break
       default:
         switch (state) {
@@ -58,6 +61,7 @@ export default function parseHeader(tuples: DXFTuple[]): ParsedHeader {
             }
             break
           }
+          case 'ltScale':
           case 'dimArrowSize': {
             if (type === 40) {
               header[state] = value

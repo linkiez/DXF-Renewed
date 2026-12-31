@@ -12,6 +12,7 @@ describe('header', () => {
     expect(parsed.header).toEqual({
       measurement: 1,
       insUnits: 4,
+      ltScale: 1,
       extMin: {
         x: 0,
         y: 0,
