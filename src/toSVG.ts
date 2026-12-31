@@ -12,13 +12,14 @@ import groupNestedLoops from './util/groupNestedLoops'
 import logger from './util/logger'
 import rgbToColorAttribute from './util/rgbToColorAttribute'
 import rotate from './util/rotate'
-import textToSVG from './util/textToSVG'
+import textToSVG, { type TextLayout } from './util/textToSVG'
 import { mtextToPlainLines, textToPlainText } from './util/toPlainText'
 import toPiecewiseBezier, { multiplicity } from './util/toPiecewiseBezier'
 import transformBoundingBoxAndElement from './util/transformBoundingBoxAndElement'
 
 import type {
   ArcEntity,
+  AttribEntity,
   CircleEntity,
   DgnUnderlayEntity,
   DimensionEntity,
@@ -132,6 +133,7 @@ const buildEntityGroupMarkup = (
     // Without a fill of their own, texts inherit fill="none" and do not show.
     entity.type === 'TEXT' ||
     entity.type === 'MTEXT' ||
+    entity.type === 'ATTRIB' ||
     isSolidHatchEntity(entity)
   ) {
     return `<g fill="${color}" stroke="none" ${handleAttr}>${element}</g>`
@@ -786,14 +788,47 @@ const text = (entity: TextEntity): BoundsAndElement => {
   const { bbox, element } = addFlipXIfApplicable(
     entity,
     textToSVG({
-      x: entity.x ?? 0,
-      y: entity.y ?? 0,
+      ...getTextPlacement(entity),
       height: entity.textHeight ?? 1,
       rotation: entity.rotation ?? 0,
       lines: [textToPlainText(String(entity.string ?? ''))],
     }),
   )
   return transformBoundingBoxAndElement(bbox, element, entity.transforms ?? [])
+}
+
+/**
+ * Point and alignment of a TEXT. The first point is the left end of the baseline;
+ * an aligned text is placed by its second point, so it stays aligned with any font.
+ */
+const getTextPlacement = (
+  entity: TextEntity,
+): Pick<TextLayout, 'x' | 'y' | 'anchor' | 'vertical'> => {
+  const { x = 0, y = 0, x2, y2, hAlign = 0, vAlign = 0 } = entity
+  // 3 (aligned) and 5 (fit) stretch the text between both points.
+  const isStretched = hAlign === 3 || hAlign === 5
+  const isAligned = hAlign !== 0 || vAlign !== 0
+  if (isStretched || !isAligned || x2 === undefined || y2 === undefined) {
+    return { x, y }
+  }
+  if (hAlign === 4) return { x: x2, y: y2, anchor: 'middle', vertical: 'middle' }
+  return {
+    x: x2,
+    y: y2,
+    anchor: (['start', 'middle', 'end'] as const)[hAlign],
+    vertical: (['baseline', 'bottom', 'middle', 'top'] as const)[vAlign],
+  }
+}
+
+/** Value of a block attribute, such as the fields of a title block. */
+const attribute = (entity: AttribEntity): BoundsAndElement | null => {
+  const isInvisible = ((entity.attributeFlags ?? 0) & 1) === 1
+  if (isInvisible) return null
+
+  const { transforms, extrusionZ } = entity
+  return entity.mtext.string
+    ? mtext({ ...entity.mtext, type: 'MTEXT', transforms, extrusionZ } as MTextEntity)
+    : text({ ...entity.text, type: 'TEXT', transforms, extrusionZ } as TextEntity)
 }
 
 /**
@@ -1045,6 +1080,11 @@ const entityToBoundsAndElement = (
       return text(entity as TextEntity)
     case 'MTEXT':
       return mtext(entity as MTextEntity)
+    case 'ATTRIB':
+      return attribute(entity as AttribEntity)
+    case 'ATTDEF':
+      // Only the value of the attribute is part of the drawing.
+      return null
     case 'DIMENSION': {
       const dimEntity = entity as DimensionEntity
       const styleName =

@@ -4,6 +4,40 @@ const SPECIAL_CHARACTERS: Record<string, string> = {
   p: '±',
 }
 
+/** Letters that the GDT fonts of the CAD (AIGDT, AMGDT, GDT) draw as symbols. */
+const GDT_SYMBOLS: Record<string, string> = {
+  a: '∠',
+  b: '⟂',
+  c: '⏥',
+  d: '⌓',
+  e: '○',
+  f: '∥',
+  g: '⌭',
+  h: '↗',
+  i: '⌯',
+  j: '⌖',
+  k: '⌒',
+  l: 'Ⓛ',
+  m: 'Ⓜ',
+  n: '⌀',
+  o: '□',
+  p: 'Ⓟ',
+  q: '℄',
+  r: '◎',
+  s: 'Ⓢ',
+  t: '⌰',
+  u: '⏤',
+  v: '⌴',
+  w: '⌵',
+  x: '↧',
+  y: '⌲',
+  z: '⌳',
+}
+
+/** Argument of `\\f` or `\\F`: the font name comes before the first `|` or the extension. */
+const isGdtFont = (argument: string): boolean =>
+  /^(ai|am)?gdt(\.\w+)?(\||$)/i.test(argument.trim())
+
 /** Replaces the `%%` codes shared by TEXT and MTEXT (`%%c`, `%%d`, `%%p`...). */
 const replacePercentCodes = (text: string): string =>
   text
@@ -44,7 +78,8 @@ const flattenStack = (content: string, previous: string): string => {
  *
  * Fonts, heights, colors and alignment are dropped. Stacked texts (fractions and
  * tolerances) become `upper/lower`, separated from the text before them, so a
- * tolerance never reads as more digits of the value.
+ * tolerance never reads as more digits of the value. Letters in a GDT font become
+ * the symbol that the CAD draws, such as `n` for the diameter.
  *
  * @param text - Raw string of the entity
  */
@@ -52,14 +87,19 @@ export function mtextToPlainLines(text: string): string[] {
   const source = replaceUnicodeCodes(text)
   let plain = ''
   let i = 0
+  let gdtFont = false
+  // A font set inside a group ends with the group.
+  const outerFonts: boolean[] = []
   while (i < source.length) {
     const char = source[i]
     if (char === '{' || char === '}') {
+      if (char === '{') outerFonts.push(gdtFont)
+      else gdtFont = outerFonts.pop() ?? gdtFont
       i += 1
       continue
     }
     if (char !== '\\' || i === source.length - 1) {
-      plain += char
+      plain += (gdtFont && GDT_SYMBOLS[char.toLowerCase()]) || char
       i += 1
       continue
     }
@@ -78,6 +118,7 @@ export function mtextToPlainLines(text: string): string[] {
       const end = source.indexOf(';', i)
       const argument = source.slice(i, end === -1 ? undefined : end)
       if (code === 'S') plain += flattenStack(argument, plain)
+      if (code === 'f' || code === 'F') gdtFont = isGdtFont(argument)
       i = end === -1 ? source.length : end + 1
     } else {
       plain += `\\${code}`

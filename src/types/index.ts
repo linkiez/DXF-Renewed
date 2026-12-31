@@ -8,6 +8,7 @@ export * from './base-entity'
 
 // Entity types
 export * from './arc-entity'
+export * from './attrib-entity'
 export * from './circle-entity'
 export * from './dimension-entity'
 export * from './ellipse-entity'

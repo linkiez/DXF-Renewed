@@ -4,6 +4,7 @@ import logger from './util/logger'
 
 import type {
     ArcEntity,
+    AttribEntity,
     Block,
     CircleEntity,
     DimensionEntity,
@@ -78,6 +79,12 @@ function adjustMTextForBlockBasePoint(entity: Entity, block: Block): void {
   if (mtext.y !== undefined) mtext.y -= block.y
 }
 
+function adjustAttribForBlockBasePoint(entity: Entity, block: Block): void {
+  const { text, mtext } = entity as AttribEntity
+  adjustTextForBlockBasePoint(text as TextEntity, block)
+  adjustMTextForBlockBasePoint(mtext as MTextEntity, block)
+}
+
 function adjustDimensionForBlockBasePoint(entity: Entity, block: Block): void {
   const dim = entity as DimensionEntity
   dim.start.x -= block.x
@@ -118,6 +125,7 @@ const BLOCK_BASEPOINT_ADJUSTERS: Record<string, BlockBasePointAdjuster> = {
   ARC: adjustArcForBlockBasePoint,
   SPLINE: adjustSplineForBlockBasePoint,
   TEXT: adjustTextForBlockBasePoint,
+  ATTRIB: adjustAttribForBlockBasePoint,
   MTEXT: adjustMTextForBlockBasePoint,
   DIMENSION: adjustDimensionForBlockBasePoint,
   IMAGE: adjustImageForBlockBasePoint,

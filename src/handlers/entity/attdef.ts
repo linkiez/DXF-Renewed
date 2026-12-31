@@ -18,6 +18,7 @@ export const assign = (entity: any, type: number, value: string | number): void 
           assignTEXT(entity.text, type, value)
           break
         case 'AcDbMText':
+          entity.mtext.string ??= ''
           assignMTEXT(entity.mtext, type, value)
           break
       }
@@ -39,6 +40,7 @@ export const assign = (entity: any, type: number, value: string | number): void 
           entity.prompt = value
           break
         case 'AcDbMText':
+          entity.mtext.string ??= ''
           assignMTEXT(entity.mtext, type, value)
           break
       }
@@ -49,6 +51,7 @@ export const assign = (entity: any, type: number, value: string | number): void 
     case 71:
     case 72:
       switch (entity.subclassMarker) {
+        case 'AcDbText':
         case 'AcDbAttributeDefinition':
         case 'AcDbAttribute':
           assignTEXT(entity.text, type, value)
@@ -99,6 +102,9 @@ export const assign = (entity: any, type: number, value: string | number): void 
       break
     case 11:
       switch (entity.subclassMarker) {
+        case 'AcDbText':
+          assignTEXT(entity.text, type, value)
+          break
         case 'AcDbAttributeDefinition':
         case 'AcDbAttribute':
           entity.x2 = value
@@ -110,6 +116,9 @@ export const assign = (entity: any, type: number, value: string | number): void 
       break
     case 21:
       switch (entity.subclassMarker) {
+        case 'AcDbText':
+          assignTEXT(entity.text, type, value)
+          break
         case 'AcDbAttributeDefinition':
         case 'AcDbAttribute':
           entity.y2 = value
@@ -121,6 +130,9 @@ export const assign = (entity: any, type: number, value: string | number): void 
       break
     case 31:
       switch (entity.subclassMarker) {
+        case 'AcDbText':
+          assignTEXT(entity.text, type, value)
+          break
         case 'AcDbAttributeDefinition':
         case 'AcDbAttribute':
           entity.z2 = value
