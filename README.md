@@ -140,7 +140,7 @@ Many common DXF entities are **parsed and rendered to SVG**. Some entities are p
 
 - ⚠️ **POINT** - Parsed but currently not rendered to SVG
 - ⚠️ **3DFACE** - Parsed but currently not rendered to SVG
-- ⚠️ **ATTDEF/ATTRIB** - Block attributes parsed but not rendered
+- ✅ **ATTRIB** - Values of block attributes, such as title block fields (ATTDEF is parsed, not rendered)
 - ⚠️ **MLEADER** - Parsed but not rendered to SVG
 - ⚠️ **OLEFRAME** - Parsed but not rendered to SVG
 - ⚠️ **REGION** - Parsed but not rendered to SVG
