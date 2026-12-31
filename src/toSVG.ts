@@ -2,6 +2,7 @@ import { Box2 } from 'vecks'
 
 import applyTransforms from './applyTransforms'
 import denormalise from './denormalise'
+import getDimensionBlockEntities from './dimensionBlock'
 import dimensionToSVG, { getDimensionGeometryBBox } from './dimensionToSVG'
 import entityToPolyline from './entityToPolyline'
 import getRGBForEntity from './getRGBForEntity'
@@ -11,6 +12,8 @@ import groupNestedLoops from './util/groupNestedLoops'
 import logger from './util/logger'
 import rgbToColorAttribute from './util/rgbToColorAttribute'
 import rotate from './util/rotate'
+import textToSVG from './util/textToSVG'
+import { mtextToPlainLines, textToPlainText } from './util/toPlainText'
 import toPiecewiseBezier, { multiplicity } from './util/toPiecewiseBezier'
 import transformBoundingBoxAndElement from './util/transformBoundingBoxAndElement'
 
@@ -126,6 +129,9 @@ const buildEntityGroupMarkup = (
   if (
     entity.type === 'SOLID' ||
     entity.type === 'TRACE' ||
+    // Without a fill of their own, texts inherit fill="none" and do not show.
+    entity.type === 'TEXT' ||
+    entity.type === 'MTEXT' ||
     isSolidHatchEntity(entity)
   ) {
     return `<g fill="${color}" stroke="none" ${handleAttr}>${element}</g>`
@@ -777,25 +783,16 @@ const arc = (entity: ArcEntity): BoundsAndElement => {
  * Create a <text /> element for TEXT entity
  */
 const text = (entity: TextEntity): BoundsAndElement => {
-  const x = entity.x ?? 0
-  const y = entity.y ?? 0
-  const height = entity.textHeight ?? 1
-  const rotation = entity.rotation ?? 0
-  const content = entity.string ?? ''
-
-  // Estimate text bounding box (approximate)
-  const textWidth = content.length * height * 0.6
-  const bbox0 = new Box2()
-    .expandByPoint({ x, y })
-    .expandByPoint({ x: x + textWidth, y: y + height })
-
-  const rotationDegrees = (rotation * 180) / Math.PI
-  const element0 = `<text x="${x}" y="${y}" font-size="${height}" stroke="none" transform="rotate(${-rotationDegrees} ${x} ${y}) scale(1,-1) translate(0 ${-2 * y})">${escapeXmlText(content)}</text>`
-
-  const { bbox, element } = addFlipXIfApplicable(entity, {
-    bbox: bbox0,
-    element: element0,
-  })
+  const { bbox, element } = addFlipXIfApplicable(
+    entity,
+    textToSVG({
+      x: entity.x ?? 0,
+      y: entity.y ?? 0,
+      height: entity.textHeight ?? 1,
+      rotation: entity.rotation ?? 0,
+      lines: [textToPlainText(String(entity.string ?? ''))],
+    }),
+  )
   return transformBoundingBoxAndElement(bbox, element, entity.transforms ?? [])
 }
 
@@ -803,30 +800,32 @@ const text = (entity: TextEntity): BoundsAndElement => {
  * Create a <text /> element for MTEXT entity
  */
 const mtext = (entity: MTextEntity): BoundsAndElement => {
-  const x = entity.x ?? 0
-  const y = entity.y ?? 0
-  const height = entity.nominalTextHeight ?? entity.textHeight ?? 1
-  const content = entity.string ?? ''
-
-  // Estimate text bounding box (approximate)
-  const textWidth = entity.refRectangleWidth ?? content.length * height * 0.6
-  const bbox0 = new Box2()
-    .expandByPoint({ x, y })
-    .expandByPoint({ x: x + textWidth, y: y + height })
-
-  // Calculate rotation from x-axis direction
-  const rotation =
-    entity.xAxisX !== undefined && entity.xAxisY !== undefined
-      ? Math.atan2(entity.xAxisY, entity.xAxisX)
-      : 0
-  const rotationDegrees = (rotation * 180) / Math.PI
-  const element0 = `<text x="${x}" y="${y}" font-size="${height}" stroke="none" transform="rotate(${-rotationDegrees} ${x} ${y}) scale(1,-1) translate(0 ${-2 * y})">${escapeXmlText(content)}</text>`
-
-  const { bbox, element } = addFlipXIfApplicable(entity, {
-    bbox: bbox0,
-    element: element0,
-  })
+  // Attachment points 1 to 9 run left to right, then top to bottom.
+  const attachment = (entity.attachmentPoint ?? 1) - 1
+  const { bbox, element } = addFlipXIfApplicable(
+    entity,
+    textToSVG({
+      x: entity.x ?? 0,
+      y: entity.y ?? 0,
+      height: entity.nominalTextHeight ?? entity.textHeight ?? 1,
+      rotation: getMTextRotation(entity),
+      lines: mtextToPlainLines(String(entity.string ?? '')),
+      anchor: (['start', 'middle', 'end'] as const)[attachment % 3],
+      vertical: (['top', 'middle', 'bottom'] as const)[
+        Math.floor(attachment / 3)
+      ],
+    }),
+  )
   return transformBoundingBoxAndElement(bbox, element, entity.transforms ?? [])
+}
+
+/** Rotation in degrees, from the text direction or from group code 50. */
+const getMTextRotation = (entity: MTextEntity): number => {
+  if (entity.xAxisX !== undefined && entity.xAxisY !== undefined) {
+    return (Math.atan2(entity.xAxisY, entity.xAxisX) * 180) / Math.PI
+  }
+  // Group code 50 is the column height in texts with columns.
+  return entity.columnType ? 0 : (entity.columnHeights ?? 0)
 }
 
 /**
@@ -1133,12 +1132,56 @@ const entityToBoundsAndElement = (
   }
 }
 
+/** Draws the dimension as the CAD did, from the entities of its block. */
+const dimensionBlockToSVG = (
+  blockEntities: Entity[],
+  layers: ParsedDXF['tables']['layers'],
+  dimStyles: ParsedDXF['tables']['dimStyles'],
+  options: ToSVGOptions,
+): BoundsAndElement => {
+  const bbox = new Box2()
+  const elements: string[] = []
+  for (const entity of blockEntities) {
+    const drawn = entityToBoundsAndElement(entity, dimStyles, options)
+    if (!drawn) continue
+    if (drawn.bbox.valid) {
+      bbox.expandByPoint(drawn.bbox.min)
+      bbox.expandByPoint(drawn.bbox.max)
+    }
+    const color = rgbToColorAttribute(getRGBForEntity(layers, entity))
+    elements.push(
+      entity.type === 'SOLID'
+        ? `<g fill="${color}" stroke="${color}">${drawn.element}</g>`
+        : buildEntityGroupMarkup(entity, color, {}, '', drawn.element, 0),
+    )
+  }
+  return { bbox, element: elements.join('') }
+}
+
 export default function toSVG(
   parsed: ParsedDXF,
   options: ToSVGOptions = {},
 ): string {
   const entities = denormalise(parsed)
   const dimStyles = parsed.tables.dimStyles
+  const dimensionDrawings = new Map<Entity, BoundsAndElement>()
+  // Auto-scaled dimensions are measured and drawn again, with other sizes.
+  if (!options.dimension?.autoScale) {
+    for (const [entity, blockEntities] of getDimensionBlockEntities(
+      parsed,
+      entities,
+    )) {
+      dimensionDrawings.set(
+        entity,
+        dimensionBlockToSVG(
+          blockEntities,
+          parsed.tables.layers,
+          dimStyles,
+          options,
+        ),
+      )
+    }
+  }
   const fillOverlays = buildFillOverlays(
     entities,
     parsed.tables.layers,
@@ -1147,7 +1190,9 @@ export default function toSVG(
 
   const geometryBBox = entities.reduce((acc: Box2, entity: Entity): Box2 => {
     if (entity.type === 'DIMENSION') {
-      const bbox = getDimensionGeometryBBox(entity as DimensionEntity)
+      const bbox =
+        dimensionDrawings.get(entity)?.bbox ??
+        getDimensionGeometryBBox(entity as DimensionEntity)
       if (bbox.valid) {
         acc.expandByPoint(bbox.min)
         acc.expandByPoint(bbox.max)
@@ -1183,12 +1228,9 @@ export default function toSVG(
       entity: Entity,
     ): { bbox: Box2; elements: string[]; closedPolygonIndex: number } => {
       const rgb = getRGBForEntity(parsed.tables.layers, entity)
-      const boundsAndElement = entityToBoundsAndElement(
-        entity,
-        dimStyles,
-        options,
-        viewport,
-      )
+      const boundsAndElement =
+        dimensionDrawings.get(entity) ??
+        entityToBoundsAndElement(entity, dimStyles, options, viewport)
       // Ignore entities that don't produce SVG elements or have unsupported types
       if (boundsAndElement) {
         const { bbox, element } = boundsAndElement

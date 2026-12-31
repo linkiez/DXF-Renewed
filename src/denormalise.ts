@@ -88,6 +88,19 @@ function adjustDimensionForBlockBasePoint(entity: Entity, block: Block): void {
   dim.measureStart.y -= block.y
   dim.measureEnd.x -= block.x
   dim.measureEnd.y -= block.y
+  for (const point of [dim.angleVertex, dim.arcPoint]) {
+    if (!point) continue
+    point.x -= block.x
+    point.y -= block.y
+  }
+  if (dim.block && (block.x || block.y)) {
+    // The drawing of the dimension lives in its own block: move it as well.
+    dim.blockInsertion = {
+      x: (dim.blockInsertion?.x ?? 0) - block.x,
+      y: (dim.blockInsertion?.y ?? 0) - block.y,
+      z: dim.blockInsertion?.z ?? 0,
+    }
+  }
 }
 
 function adjustImageForBlockBasePoint(entity: Entity, block: Block): void {

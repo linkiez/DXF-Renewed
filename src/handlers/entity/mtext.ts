@@ -110,8 +110,13 @@ const simpleCodes: SimpleCodes = {
   50: 'columnHeights',
 }
 
+/** Marks the column data of AutoCAD 2018, which reuses the MTEXT group codes. */
+const EMBEDDED_OBJECT = 101
+
 const process = (tuples: DXFTuple[]): MTextEntity => {
-  return tuples.reduce(
+  const embeddedAt = tuples.findIndex(([type]) => type === EMBEDDED_OBJECT)
+  const ownTuples = embeddedAt === -1 ? tuples : tuples.slice(0, embeddedAt)
+  return ownTuples.reduce(
     (entity, tuple) => {
       const type = tuple[0]
       const value = tuple[1]

@@ -23,6 +23,11 @@ export interface DimStyleTable {
   dimClrt?: number
   dimLwd?: number
   dimLwe?: number
+  dimLfac?: number  // Factor from drawing units to the shown value (144)
+  dimDec?: number   // Decimal places (271)
+  dimAdec?: number  // Decimal places of angles (179)
+  dimZin?: number   // Zero suppression (78); 8 drops trailing zeros
+  dimAzin?: number  // Zero suppression of angles (79); 2 drops trailing zeros
   dimBlk?: string   // Arrow block name (342)
   dimBlk1?: string  // First arrow block (343)
   dimBlk2?: string  // Second arrow block (344)

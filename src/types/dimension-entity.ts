@@ -5,7 +5,15 @@ import type { Point3D } from './common'
 
 export interface DimensionEntity extends BaseEntity {
   type: 'DIMENSION'
+  /** Name of the anonymous block with the dimension as drawn by the CAD. */
   block?: string
+  /** Offset of that block (group codes 12/22/32), usually absent. */
+  blockInsertion?: Point3D
+  /**
+   * Value measured by the CAD (group code 42), before the DIMSTYLE factor.
+   * Angles are in radians.
+   */
+  measurement?: number
   start: Point3D
   /**
    * Angular vertex for DIMENSION type 5 (Angular 3-point).
