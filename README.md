@@ -140,7 +140,7 @@ Many common DXF entities are **parsed and rendered to SVG**. Some entities are p
 
 - ⚠️ **POINT** - Parsed but currently not rendered to SVG
 - ⚠️ **3DFACE** - Parsed but currently not rendered to SVG
-- ⚠️ **ATTDEF/ATTRIB** - Block attributes parsed but not rendered
+- ✅ **ATTRIB** - Values of block attributes, such as title block fields (ATTDEF is parsed, not rendered)
 - ⚠️ **MLEADER** - Parsed but not rendered to SVG
 - ⚠️ **OLEFRAME** - Parsed but not rendered to SVG
 - ⚠️ **REGION** - Parsed but not rendered to SVG
@@ -325,9 +325,15 @@ Here's an example you will find in the functional test output:
 
 ![svg example image](https://cloud.githubusercontent.com/assets/57994/17583566/e00f5d78-5fb1-11e6-9030-55686f980e6f.png)
 
+### DIMENSION values
+
+A `DIMENSION` is drawn from the block that the CAD stored with it (`*D1`, `*D2`...), so its value, units, tolerances and position match the CAD. When the file has no such block, the library draws the dimension with the value stored in the entity (group code 42) and, without it, measures the points.
+
+`denormalise` and `toPolylines` do not include those blocks: dimension lines are never geometry of the part.
+
 ### DIMENSION auto-scaling
 
-DIMENSION rendering supports viewport-based auto-scaling so that arrows and text remain readable across different coordinate scales.
+DIMENSION rendering supports viewport-based auto-scaling so that arrows and text remain readable across different coordinate scales. With `autoScale`, the block stored by the CAD is not used: the library draws the dimension itself.
 
 ```ts
 import { Helper } from '@linkiez/dxf-renew'

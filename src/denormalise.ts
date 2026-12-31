@@ -4,6 +4,7 @@ import logger from './util/logger'
 
 import type {
     ArcEntity,
+    AttribEntity,
     Block,
     CircleEntity,
     DimensionEntity,
@@ -78,6 +79,12 @@ function adjustMTextForBlockBasePoint(entity: Entity, block: Block): void {
   if (mtext.y !== undefined) mtext.y -= block.y
 }
 
+function adjustAttribForBlockBasePoint(entity: Entity, block: Block): void {
+  const { text, mtext } = entity as AttribEntity
+  adjustTextForBlockBasePoint(text as TextEntity, block)
+  adjustMTextForBlockBasePoint(mtext as MTextEntity, block)
+}
+
 function adjustDimensionForBlockBasePoint(entity: Entity, block: Block): void {
   const dim = entity as DimensionEntity
   dim.start.x -= block.x
@@ -88,6 +95,19 @@ function adjustDimensionForBlockBasePoint(entity: Entity, block: Block): void {
   dim.measureStart.y -= block.y
   dim.measureEnd.x -= block.x
   dim.measureEnd.y -= block.y
+  for (const point of [dim.angleVertex, dim.arcPoint]) {
+    if (!point) continue
+    point.x -= block.x
+    point.y -= block.y
+  }
+  if (dim.block && (block.x || block.y)) {
+    // The drawing of the dimension lives in its own block: move it as well.
+    dim.blockInsertion = {
+      x: (dim.blockInsertion?.x ?? 0) - block.x,
+      y: (dim.blockInsertion?.y ?? 0) - block.y,
+      z: dim.blockInsertion?.z ?? 0,
+    }
+  }
 }
 
 function adjustImageForBlockBasePoint(entity: Entity, block: Block): void {
@@ -105,6 +125,7 @@ const BLOCK_BASEPOINT_ADJUSTERS: Record<string, BlockBasePointAdjuster> = {
   ARC: adjustArcForBlockBasePoint,
   SPLINE: adjustSplineForBlockBasePoint,
   TEXT: adjustTextForBlockBasePoint,
+  ATTRIB: adjustAttribForBlockBasePoint,
   MTEXT: adjustMTextForBlockBasePoint,
   DIMENSION: adjustDimensionForBlockBasePoint,
   IMAGE: adjustImageForBlockBasePoint,

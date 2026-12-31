@@ -12,6 +12,16 @@ const extractNumbersFrom = (re, text) => {
   }
   return out
 }
+// These tests cover the dimensions drawn by the library, used without the CAD block.
+const parseWithoutDimensionBlocks = (name) => {
+  const parsed = parseString(
+    fs.readFileSync(getResourcePath(import.meta.url, name), 'utf-8'),
+  )
+  return {
+    ...parsed,
+    blocks: parsed.blocks.filter((block) => !/^\*D/i.test(block.name)),
+  }
+}
 describe('SVG text escaping', () => {
   it('escapes < and > in TEXT entity content', async () => {
     const dxf = [
@@ -56,12 +66,7 @@ describe('DIMENSION SVG rendering', () => {
     expect(svg).toMatch(/<text[^>]*>[^<]*\d[^<]*<\/text>/)
   })
   it('auto-scales arrow/text sizes when enabled', async () => {
-    const parsed = parseString(
-      fs.readFileSync(
-        getResourcePath(import.meta.url, 'dimensions.dxf'),
-        'utf-8',
-      ),
-    )
+    const parsed = parseWithoutDimensionBlocks('dimensions.dxf')
     const svgDefault = toSVG(parsed)
     const svgAuto = toSVG(parsed, { dimension: { autoScale: true } })
     const markerWidthsDefault = extractNumbersFrom(
@@ -108,12 +113,7 @@ describe('DIMENSION SVG rendering', () => {
     expect(svg).toMatch(/stroke-width="0\.25%"/)
   })
   it('supports viewport-relative stroke-width scaling for dimension strokes', async () => {
-    const parsed = parseString(
-      fs.readFileSync(
-        getResourcePath(import.meta.url, 'dimensions.dxf'),
-        'utf-8',
-      ),
-    )
+    const parsed = parseWithoutDimensionBlocks('dimensions.dxf')
     const svg = toSVG(parsed, {
       strokeWidth: {
         mode: 'viewport',
@@ -133,17 +133,12 @@ describe('DIMENSION SVG rendering', () => {
       Math.abs(viewBoxHeight),
     )
     expect(viewportMin).toBeGreaterThan(0)
-    expect(svg).toContain('stroke-width="0.9"')
+    expect(svg).toContain('stroke-width="0.8"')
     expect(svg).not.toContain('stroke-width="-')
     expect(svg).toContain('stroke="none"')
   })
   it('defines forward and backward arrow markers', async () => {
-    const parsed = parseString(
-      fs.readFileSync(
-        getResourcePath(import.meta.url, 'dimensions.dxf'),
-        'utf-8',
-      ),
-    )
+    const parsed = parseWithoutDimensionBlocks('dimensions.dxf')
     const svg = toSVG(parsed)
     const markerTags = svg.match(/<marker\b[^>]*>/g) ?? []
     expect(markerTags.length).toBeGreaterThan(0)

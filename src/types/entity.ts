@@ -1,6 +1,7 @@
 // Union type for all entity types
 
 import type { ArcEntity } from './arc-entity'
+import type { AttribEntity } from './attrib-entity'
 import type { BaseEntity } from './base-entity'
 import type { CircleEntity } from './circle-entity'
 import type { DimensionEntity } from './dimension-entity'
@@ -34,6 +35,7 @@ export type Entity =
   | LineEntity
   | CircleEntity
   | ArcEntity
+  | AttribEntity
   | EllipseEntity
   | TextEntity
   | MTextEntity

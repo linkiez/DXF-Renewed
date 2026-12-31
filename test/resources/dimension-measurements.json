@@ -1,0 +1,445 @@
+{
+ "alu-profile.dxf": {
+  "2D3": {
+   "type": 0,
+   "measurement": 4.503428,
+   "label": "4.5"
+  },
+  "2D4": {
+   "type": 0,
+   "measurement": 60.508777,
+   "label": "60.5"
+  },
+  "2D5": {
+   "type": 0,
+   "measurement": 73.009465,
+   "label": "73"
+  },
+  "2D6": {
+   "type": 0,
+   "measurement": 71.499932,
+   "label": "71.5"
+  },
+  "2D7": {
+   "type": 0,
+   "measurement": 37.001823,
+   "label": "37"
+  },
+  "2D8": {
+   "type": 0,
+   "measurement": 12.498238,
+   "label": "12.5"
+  },
+  "2D9": {
+   "type": 0,
+   "measurement": 21.999847,
+   "label": "22"
+  }
+ },
+ "entities.dxf": {
+  "13F": {
+   "type": 6,
+   "measurement": 10.0,
+   "label": "10"
+  },
+  "14B": {
+   "type": 2,
+   "measurement": 90.0,
+   "label": "90°"
+  },
+  "151": {
+   "type": 3,
+   "measurement": 30.0,
+   "label": "⌀30"
+  },
+  "159": {
+   "type": 0,
+   "measurement": 80.0,
+   "label": "80"
+  },
+  "167": {
+   "type": 4,
+   "measurement": 40.0,
+   "label": "R40"
+  },
+  "18D": {
+   "type": 2,
+   "measurement": 88.994914,
+   "label": "89°"
+  },
+  "18F": {
+   "type": 0,
+   "measurement": 80.0,
+   "label": "80"
+  },
+  "197": {
+   "type": 4,
+   "measurement": 15.0,
+   "label": "R15"
+  },
+  "12F": {
+   "type": 3,
+   "measurement": 80.0,
+   "label": "⌀80"
+  },
+  "133": {
+   "type": 1,
+   "measurement": 82.462113,
+   "label": "82.4621"
+  },
+  "137": {
+   "type": 0,
+   "measurement": 28.284271,
+   "label": "28.2843"
+  }
+ },
+ "Ceco.NET-Architecture-Tm-53.dxf": {
+  "CEC": {
+   "type": 1,
+   "measurement": 4.3,
+   "label": "4.30"
+  },
+  "CED": {
+   "type": 1,
+   "measurement": 5.05,
+   "label": "5.05"
+  },
+  "CEE": {
+   "type": 1,
+   "measurement": 4.1,
+   "label": "4.10"
+  },
+  "CEF": {
+   "type": 4,
+   "measurement": 1.075,
+   "label": "R1.08"
+  },
+  "CF0": {
+   "type": 1,
+   "measurement": 2.041259,
+   "label": "2.04"
+  },
+  "CF1": {
+   "type": 1,
+   "measurement": 1.1,
+   "label": "1.10"
+  }
+ },
+ "floorplan.dxf": {
+  "1420": {
+   "type": 0,
+   "measurement": 192,
+   "label": "16'-0\""
+  },
+  "1421": {
+   "type": 0,
+   "measurement": 37,
+   "label": "3'-1\""
+  },
+  "1422": {
+   "type": 0,
+   "measurement": 86,
+   "label": "7'-2\""
+  },
+  "1423": {
+   "type": 0,
+   "measurement": 28,
+   "label": "2'-4\""
+  },
+  "1424": {
+   "type": 0,
+   "measurement": 150,
+   "label": "12'-6\""
+  },
+  "1425": {
+   "type": 0,
+   "measurement": 166,
+   "label": "13'-10\""
+  },
+  "1426": {
+   "type": 0,
+   "measurement": 266,
+   "label": "22'-2\""
+  },
+  "1427": {
+   "type": 0,
+   "measurement": 696,
+   "label": "58'-0\""
+  },
+  "1428": {
+   "type": 0,
+   "measurement": 28,
+   "label": "2'-4\""
+  },
+  "1429": {
+   "type": 0,
+   "measurement": 39,
+   "label": "3'-3\""
+  },
+  "1430": {
+   "type": 0,
+   "measurement": 308,
+   "label": "25'-8\""
+  },
+  "1431": {
+   "type": 0,
+   "measurement": 564,
+   "label": "47'-0\""
+  },
+  "1435": {
+   "type": 0,
+   "measurement": 360,
+   "label": "30'-0\""
+  },
+  "1436": {
+   "type": 0,
+   "measurement": 24,
+   "label": "2'-0\""
+  },
+  "1437": {
+   "type": 0,
+   "measurement": 384,
+   "label": "32'-0\""
+  },
+  "1438": {
+   "type": 0,
+   "measurement": 140,
+   "label": "11'-8\""
+  },
+  "1439": {
+   "type": 0,
+   "measurement": 44,
+   "label": "3'-8\""
+  },
+  "1440": {
+   "type": 0,
+   "measurement": 140,
+   "label": "11'-8\""
+  },
+  "1441": {
+   "type": 0,
+   "measurement": 32,
+   "label": "2'-8\""
+  },
+  "1442": {
+   "type": 0,
+   "measurement": 32,
+   "label": "2'-8\""
+  },
+  "1443": {
+   "type": 0,
+   "measurement": 84,
+   "label": "7'-0\""
+  },
+  "1444": {
+   "type": 0,
+   "measurement": 88,
+   "label": "7'-4\""
+  },
+  "1445": {
+   "type": 0,
+   "measurement": 696,
+   "label": "58'-0\""
+  },
+  "1446": {
+   "type": 0,
+   "measurement": 71,
+   "label": "5'-11\""
+  },
+  "1447": {
+   "type": 0,
+   "measurement": 151,
+   "label": "12'-7\""
+  },
+  "1448": {
+   "type": 0,
+   "measurement": 86,
+   "label": "7'-2\""
+  },
+  "141F": {
+   "type": 0,
+   "measurement": 37,
+   "label": "3'-1\""
+  },
+  "142A": {
+   "type": 0,
+   "measurement": 19,
+   "label": "1'-7\""
+  },
+  "142B": {
+   "type": 0,
+   "measurement": 75,
+   "label": "6'-3\""
+  },
+  "142C": {
+   "type": 0,
+   "measurement": 75,
+   "label": "6'-3\""
+  },
+  "142D": {
+   "type": 0,
+   "measurement": 79,
+   "label": "6'-7\""
+  },
+  "142E": {
+   "type": 0,
+   "measurement": 87,
+   "label": "7'-3\""
+  },
+  "142F": {
+   "type": 0,
+   "measurement": 256,
+   "label": "21'-4\""
+  },
+  "143A": {
+   "type": 0,
+   "measurement": 176,
+   "label": "14'-8\""
+  },
+  "143B": {
+   "type": 0,
+   "measurement": 372,
+   "label": "31'-0\""
+  },
+  "143C": {
+   "type": 0,
+   "measurement": 64,
+   "label": "5'-4\""
+  },
+  "143D": {
+   "type": 0,
+   "measurement": 88,
+   "label": "7'-4\""
+  },
+  "143E": {
+   "type": 0,
+   "measurement": 172,
+   "label": "14'-4\""
+  },
+  "143F": {
+   "type": 0,
+   "measurement": 102,
+   "label": "8'-6\""
+  },
+  "14B1": {
+   "type": 0,
+   "measurement": 164,
+   "label": "13'-8\""
+  },
+  "14B2": {
+   "type": 0,
+   "measurement": 42,
+   "label": "3'-6\""
+  },
+  "14B3": {
+   "type": 0,
+   "measurement": 56,
+   "label": "4'-8\""
+  },
+  "14B4": {
+   "type": 0,
+   "measurement": 52,
+   "label": "4'-4\""
+  },
+  "14B5": {
+   "type": 0,
+   "measurement": 36,
+   "label": "3'-0\""
+  },
+  "14B6": {
+   "type": 0,
+   "measurement": 44,
+   "label": "3'-8\""
+  },
+  "14B7": {
+   "type": 0,
+   "measurement": 101,
+   "label": "8'-5\""
+  },
+  "14B8": {
+   "type": 0,
+   "measurement": 75,
+   "label": "6'-3\""
+  },
+  "14B9": {
+   "type": 0,
+   "measurement": 88,
+   "label": "7'-4\""
+  },
+  "14BA": {
+   "type": 0,
+   "measurement": 60,
+   "label": "5'-0\""
+  },
+  "17A7": {
+   "type": 0,
+   "measurement": 180,
+   "label": "15'-0\""
+  },
+  "17AD": {
+   "type": 0,
+   "measurement": 104,
+   "label": "8'-8\""
+  },
+  "17AE": {
+   "type": 0,
+   "measurement": 26,
+   "label": "2'-2\""
+  },
+  "17AF": {
+   "type": 0,
+   "measurement": 36,
+   "label": "3'-0\""
+  },
+  "17B0": {
+   "type": 0,
+   "measurement": 82.5,
+   "label": "6'-10 1/2\""
+  },
+  "17B1": {
+   "type": 0,
+   "measurement": 100,
+   "label": "8'-4\""
+  },
+  "17B4": {
+   "type": 0,
+   "measurement": 82.5,
+   "label": "6'-10 1/2\""
+  },
+  "17B5": {
+   "type": 0,
+   "measurement": 3.5,
+   "label": "3 1/2\""
+  },
+  "17B6": {
+   "type": 0,
+   "measurement": 172,
+   "label": "14'-4\""
+  },
+  "17B7": {
+   "type": 0,
+   "measurement": 3.5,
+   "label": "3 1/2\""
+  },
+  "17B8": {
+   "type": 0,
+   "measurement": 94,
+   "label": "7'-10\""
+  },
+  "17B9": {
+   "type": 0,
+   "measurement": 6,
+   "label": "6\""
+  },
+  "17BA": {
+   "type": 0,
+   "measurement": 62,
+   "label": "5'-2\""
+  },
+  "17BB": {
+   "type": 0,
+   "measurement": 61.999985,
+   "label": "5'-2\""
+  }
+ }
+}

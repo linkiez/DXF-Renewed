@@ -14,6 +14,8 @@ interface Point3D {
 interface DimensionEntity {
   type: typeof TYPE
   block?: string
+  blockInsertion?: Point3D
+  measurement?: number
   start: Point3D
   angleVertex?: Point3D
   arcPoint?: Point3D
@@ -38,6 +40,11 @@ interface BitCombinationsResult {
   uniqueBlockReference: boolean
   ordinateType: boolean
   userDefinedLocation: boolean
+}
+
+const getBlockInsertion = (entity: DimensionEntity): Point3D => {
+  entity.blockInsertion ??= { x: 0, y: 0, z: 0 }
+  return entity.blockInsertion
 }
 
 const process = (tuples: DXFTuple[]): DimensionEntity => {
@@ -72,6 +79,18 @@ const process = (tuples: DXFTuple[]): DimensionEntity => {
           break
         case 31:
           entity.textMidpoint.z = value as number
+          break
+        case 12:
+          getBlockInsertion(entity).x = value as number
+          break
+        case 22:
+          getBlockInsertion(entity).y = value as number
+          break
+        case 32:
+          getBlockInsertion(entity).z = value as number
+          break
+        case 42:
+          entity.measurement = value as number
           break
         case 13:
           entity.measureStart.x = value as number
@@ -199,44 +218,11 @@ const process = (tuples: DXFTuple[]): DimensionEntity => {
  * 128 = This is a bit value (bit 8) added to the other group 70 values if the dimension text has been positioned at a user-defined location rather than at the default location
  */
 function parseBitCombinationsFromValue(value: number): BitCombinationsResult {
-  let uniqueBlockReference = false
-  let ordinateType = false
-  let userDefinedLocation = false
-
-  // Note: keep this logic explicit; DXF stores flags as bit combinations.
-  if (value > 6) {
-    const alt1 = value - 32
-    const alt2 = value - 64
-    const alt3 = value - 32 - 64
-    const alt4 = value - 32 - 128
-    const alt5 = value - 32 - 64 - 128
-
-    if (alt1 >= 0 && alt1 <= 6) {
-      uniqueBlockReference = true
-      value = alt1
-    } else if (alt2 >= 0 && alt2 <= 6) {
-      ordinateType = true
-      value = alt2
-    } else if (alt3 >= 0 && alt3 <= 6) {
-      uniqueBlockReference = true
-      ordinateType = true
-      value = alt3
-    } else if (alt4 >= 0 && alt4 <= 6) {
-      uniqueBlockReference = true
-      userDefinedLocation = true
-      value = alt4
-    } else if (alt5 >= 0 && alt5 <= 6) {
-      uniqueBlockReference = true
-      ordinateType = true
-      userDefinedLocation = true
-      value = alt5
-    }
-  }
   return {
-    dimensionType: value,
-    uniqueBlockReference,
-    ordinateType,
-    userDefinedLocation,
+    dimensionType: value & 7,
+    uniqueBlockReference: (value & 32) !== 0,
+    ordinateType: (value & 64) !== 0,
+    userDefinedLocation: (value & 128) !== 0,
   }
 }
 

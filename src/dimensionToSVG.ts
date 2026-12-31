@@ -1,10 +1,12 @@
 import { Box2 } from 'vecks'
 
 import colors from './util/colors'
-import escapeXmlText from './util/escapeXmlText'
 import round10 from './util/round10'
+import textToSVG from './util/textToSVG'
+import { mtextToPlainLines } from './util/toPlainText'
 
 import type { DimensionEntity, ToSVGOptions } from './types'
+import type { Point2D } from './types/common'
 import type { DimStyleTable } from './types/dxf'
 import type { BoundsAndElement } from './types/svg'
 
@@ -61,16 +63,17 @@ const getViewportPercentageSize = (
 
 export const getDimensionGeometryBBox = (entity: DimensionEntity): Box2 => {
   const bbox = new Box2()
-
+  const isRadial = entity.dimensionType === 3 || entity.dimensionType === 4
   const points = [
     entity.start,
     entity.angleVertex,
     entity.arcPoint,
     entity.textMidpoint,
-    entity.measureStart,
-    entity.measureEnd,
+    // Radius and diameter do not use these points: they stay at the origin.
+    ...(isRadial && entity.angleVertex
+      ? []
+      : [entity.measureStart, entity.measureEnd]),
   ]
-
   for (const p of points) {
     if (!p) continue
     const x = p.x
@@ -94,10 +97,13 @@ const getScaledDimensionSizes = (
 } => {
   const autoScale = options?.dimension?.autoScale === true
 
-  const baseArrowSize = dimStyle?.dimAsz ?? 2.5
-  const baseTextHeight = dimStyle?.dimTxt ?? 2.5
-  const baseExtLineOffset = dimStyle?.dimExo ?? 0.625
-  const baseExtLineExtension = dimStyle?.dimExe ?? 1.25
+  // Zero means that the CAD computes the scale from the layout.
+  const dimScale = dimStyle?.dimScale ?? 1
+  const styleScale = !autoScale && dimScale > 0 ? dimScale : 1
+  const baseArrowSize = (dimStyle?.dimAsz ?? 2.5) * styleScale
+  const baseTextHeight = (dimStyle?.dimTxt ?? 2.5) * styleScale
+  const baseExtLineOffset = (dimStyle?.dimExo ?? 0.625) * styleScale
+  const baseExtLineExtension = (dimStyle?.dimExe ?? 1.25) * styleScale
 
   if (!autoScale || !viewport) {
     return {
@@ -147,59 +153,6 @@ const createDimensionRenderState = (
   ...getDimensionRenderContext(dimStyle, options, viewport),
 })
 
-const formatDimensionValue = (
-  value: number,
-  decimals: number = DEFAULT_DIMENSION_DECIMALS,
-): string => {
-  if (!Number.isFinite(value)) return ''
-  const rounded = round10(value, -decimals)
-  return rounded.toFixed(decimals)
-}
-
-const getDimensionMeasurementPoints = (entity: DimensionEntity) => ({
-  x1: entity.measureStart?.x ?? 0,
-  y1: entity.measureStart?.y ?? 0,
-  x2: entity.measureEnd?.x ?? 0,
-  y2: entity.measureEnd?.y ?? 0,
-})
-
-const getRadialDimensionGeometry = (
-  entity: DimensionEntity,
-  bbox: Box2,
-) => {
-  const { x1, y1, x2, y2 } = getDimensionMeasurementPoints(entity)
-  const textX = entity.textMidpoint?.x ?? (x1 + x2) / 2
-  const textY = entity.textMidpoint?.y ?? (y1 + y2) / 2
-
-  bbox.expandByPoint({ x: x1, y: y1 })
-  bbox.expandByPoint({ x: x2, y: y2 })
-  bbox.expandByPoint({ x: textX, y: textY })
-
-  return { x1, y1, x2, y2, textX, textY }
-}
-
-const appendRadialDimensionText = (
-  bbox: Box2,
-  elements: string[],
-  text: {
-    x: number
-    y: number
-    height: number
-    color: string
-    content: string
-    angle: number
-  },
-): void => {
-  appendDimensionText(bbox, elements, {
-    x: text.x,
-    y: text.y,
-    height: text.height,
-    color: text.color,
-    content: text.content,
-    rotation: (text.angle * 180) / Math.PI,
-  })
-}
-
 const finishDimensionRender = (
   bbox: Box2,
   elements: string[],
@@ -209,93 +162,270 @@ const finishDimensionRender = (
   element: `<defs>${markers.join('')}</defs><g>${elements.join('')}</g>`,
 })
 
-const computeRadiusFallback = (entity: DimensionEntity): number => {
-  const cx = entity.start?.x ?? 0
-  const cy = entity.start?.y ?? 0
-  const { x1, y1, x2, y2 } = getDimensionMeasurementPoints(entity)
-
-  const r1 = Math.hypot(x1 - cx, y1 - cy)
-  const r2 = Math.hypot(x2 - cx, y2 - cy)
-  const chord = Math.hypot(x2 - x1, y2 - y1)
-  return Math.max(r1, r2, chord)
+const formatDimensionValue = (
+  value: number,
+  decimals: number | undefined,
+  suppressTrailingZeros: boolean,
+): string => {
+  if (!Number.isFinite(value)) return ''
+  const places =
+    decimals !== undefined && decimals >= 0 && decimals <= 8
+      ? decimals
+      : DEFAULT_DIMENSION_DECIMALS
+  const text = round10(value, -places).toFixed(places)
+  return suppressTrailingZeros && text.includes('.')
+    ? text.replace(/\.?0+$/, '')
+    : text
 }
 
-const computeLinearDistance = (
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-): number => Math.hypot(x2 - x1, y2 - y1)
+const getDimensionMeasurementPoints = (entity: DimensionEntity) => ({
+  x1: entity.measureStart?.x ?? 0,
+  y1: entity.measureStart?.y ?? 0,
+  x2: entity.measureEnd?.x ?? 0,
+  y2: entity.measureEnd?.y ?? 0,
+})
 
-const computeAngularDelta = (
-  cx: number,
-  cy: number,
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-  shortest: boolean,
-): number => {
-  const a1 = Math.atan2(y1 - cy, x1 - cx)
-  const a2 = Math.atan2(y2 - cy, x2 - cx)
-  let delta = a2 - a1
-  while (delta < 0) delta += Math.PI * 2
-  while (delta >= Math.PI * 2) delta -= Math.PI * 2
-  if (shortest && delta > Math.PI) delta = Math.PI * 2 - delta
-  return (delta * 180) / Math.PI
+/**
+ * Ends of a radius (center and point on the arc) or of a diameter (opposite
+ * points): group codes 10 and 15.
+ */
+const getRadialPoints = (entity: DimensionEntity) =>
+  entity.angleVertex
+    ? {
+        x1: entity.start?.x ?? 0,
+        y1: entity.start?.y ?? 0,
+        x2: entity.angleVertex.x,
+        y2: entity.angleVertex.y,
+      }
+    : getDimensionMeasurementPoints(entity)
+
+/** The parser leaves the text at the origin when the file does not place it. */
+const getTextPosition = (
+  entity: DimensionEntity,
+  fallback: Point2D,
+): Point2D => {
+  const { x = 0, y = 0 } = entity.textMidpoint ?? {}
+  return x === 0 && y === 0 ? fallback : { x, y }
 }
 
-const computeDimensionMeasurement = (entity: DimensionEntity): string => {
+/** Direction of the dimension line, in radians. */
+const getLinearDirection = (entity: DimensionEntity): number => {
+  if (entity.dimensionType === 0) {
+    return ((entity.rotation ?? 0) * Math.PI) / 180
+  }
   const { x1, y1, x2, y2 } = getDimensionMeasurementPoints(entity)
+  return Math.atan2(y2 - y1, x2 - x1)
+}
 
+/** Keeps a text readable from the bottom or from the right, in degrees. */
+const toReadableRotation = (radians: number): number => {
+  const degrees = ((((radians * 180) / Math.PI) % 180) + 180) % 180
+  return degrees > 90 + 1e-9 ? degrees - 180 : degrees
+}
+
+const FULL_TURN = Math.PI * 2
+
+/** Counterclockwise turn from one angle to the other, in [0, 2π). */
+const turnBetween = (from: number, to: number): number => {
+  const turn = (to - from) % FULL_TURN
+  return turn < 0 ? turn + FULL_TURN : turn
+}
+
+interface AngularGeometry {
+  vertex: Point2D
+  /** Angle of the first side; the arc runs counterclockwise from it. */
+  startAngle: number
+  delta: number
+  radius: number
+  /** Points measured on each side, where the extension lines begin. */
+  startPoint: Point2D
+  endPoint: Point2D
+}
+
+const intersectLines = (
+  a: Point2D,
+  b: Point2D,
+  c: Point2D,
+  d: Point2D,
+): Point2D | null => {
+  const abX = b.x - a.x
+  const abY = b.y - a.y
+  const cdX = d.x - c.x
+  const cdY = d.y - c.y
+  const cross = abX * cdY - abY * cdX
+  if (Math.abs(cross) <= 1e-9 * Math.hypot(abX, abY) * Math.hypot(cdX, cdY)) {
+    return null
+  }
+  const t = ((c.x - a.x) * cdY - (c.y - a.y) * cdX) / cross
+  return { x: a.x + t * abX, y: a.y + t * abY }
+}
+
+const distance = (a: Point2D, b: Point2D): number =>
+  Math.hypot(b.x - a.x, b.y - a.y)
+
+const angleFrom = (vertex: Point2D, point: Point2D): number =>
+  Math.atan2(point.y - vertex.y, point.x - vertex.x)
+
+/** Type 5: vertex (15), one point on each side (13, 14) and the arc location. */
+const getThreePointGeometry = (
+  entity: DimensionEntity,
+): AngularGeometry | null => {
+  const vertex = entity.angleVertex ?? { x: 0, y: 0 }
+  // The arc location is group code 10; some writers also provide 16.
+  const location =
+    [entity.arcPoint, entity.start, entity.textMidpoint].find(
+      (point) => point && distance(vertex, point) > 1e-9,
+    ) ?? entity.measureStart
+  const radius = distance(vertex, location)
+  if (!(radius > 0)) return null
+
+  const first = angleFrom(vertex, entity.measureStart)
+  const second = angleFrom(vertex, entity.measureEnd)
+  const delta = turnBetween(first, second)
+  return turnBetween(first, angleFrom(vertex, location)) <= delta
+    ? {
+        vertex,
+        radius,
+        startAngle: first,
+        delta,
+        startPoint: entity.measureStart,
+        endPoint: entity.measureEnd,
+      }
+    : {
+        vertex,
+        radius,
+        startAngle: second,
+        delta: FULL_TURN - delta,
+        startPoint: entity.measureEnd,
+        endPoint: entity.measureStart,
+      }
+}
+
+/** Type 2: lines 13-14 and 15-10; the arc (16) tells which of the 4 angles. */
+const getTwoLineGeometry = (
+  entity: DimensionEntity,
+): AngularGeometry | null => {
+  const lines = [
+    [entity.measureStart, entity.measureEnd],
+    [entity.angleVertex ?? { x: 0, y: 0 }, entity.start],
+  ]
+  const vertex = intersectLines(
+    lines[0][0],
+    lines[0][1],
+    lines[1][0],
+    lines[1][1],
+  )
+  const location = entity.arcPoint ?? entity.textMidpoint
+  if (!vertex || distance(vertex, location) <= 1e-9) return null
+
+  const locationAngle = angleFrom(vertex, location)
+  const sides = lines.flatMap(([a, b]) => {
+    const angle = Math.atan2(b.y - a.y, b.x - a.x)
+    return [angle, angle + Math.PI].map((side) => {
+      // The extension line begins at the end of the line on this side.
+      const reach = (point: Point2D) =>
+        (point.x - vertex.x) * Math.cos(side) +
+        (point.y - vertex.y) * Math.sin(side)
+      return { side, point: reach(a) > reach(b) ? a : b }
+    })
+  })
+  const closest = (turn: (side: number) => number) =>
+    sides.reduce((best, item) =>
+      turn(item.side) < turn(best.side) ? item : best,
+    )
+  const before = closest((side) => turnBetween(side, locationAngle))
+  const after = closest((side) => turnBetween(locationAngle, side))
+
+  return {
+    vertex,
+    radius: distance(vertex, location),
+    startAngle: before.side,
+    delta: turnBetween(before.side, after.side),
+    startPoint: before.point,
+    endPoint: after.point,
+  }
+}
+
+const getAngularGeometry = (entity: DimensionEntity): AngularGeometry | null =>
+  entity.dimensionType === 5
+    ? getThreePointGeometry(entity)
+    : getTwoLineGeometry(entity)
+
+/** Measures the points of the entity (angles in radians). */
+const measureDimension = (entity: DimensionEntity): number => {
+  const { x1, y1, x2, y2 } = getDimensionMeasurementPoints(entity)
   switch (entity.dimensionType) {
     case 0:
-    case 1:
-    case 6: {
-      const dist = computeLinearDistance(x1, y1, x2, y2)
-      return formatDimensionValue(dist)
+    case 1: {
+      const direction = getLinearDirection(entity)
+      return Math.abs(
+        (x2 - x1) * Math.cos(direction) + (y2 - y1) * Math.sin(direction),
+      )
     }
-    case 3: {
-      const dist = computeLinearDistance(x1, y1, x2, y2)
-      if (dist > 0) return formatDimensionValue(dist)
-      const radius = computeRadiusFallback(entity)
-      return formatDimensionValue(radius * 2)
-    }
+    case 2:
+    case 5:
+      return getAngularGeometry(entity)?.delta ?? Number.NaN
+    case 3:
     case 4: {
-      const dist = computeLinearDistance(x1, y1, x2, y2)
-      if (dist > 0) return formatDimensionValue(dist)
-      const radius = computeRadiusFallback(entity)
-      return formatDimensionValue(radius)
+      const points = getRadialPoints(entity)
+      return Math.hypot(points.x2 - points.x1, points.y2 - points.y1)
     }
-    case 2: {
-      const cx = entity.start?.x ?? 0
-      const cy = entity.start?.y ?? 0
-      const degrees = computeAngularDelta(cx, cy, x1, y1, x2, y2, true)
-      const formatted = formatDimensionValue(degrees)
-      return formatted ? `${formatted}°` : ''
-    }
-    case 5: {
-      const cx = entity.angleVertex?.x ?? 0
-      const cy = entity.angleVertex?.y ?? 0
-      const degrees = computeAngularDelta(cx, cy, x1, y1, x2, y2, false)
-      const formatted = formatDimensionValue(degrees)
-      return formatted ? `${formatted}°` : ''
-    }
+    case 6:
+      return entity.ordinateType
+        ? Math.abs(x1 - (entity.start?.x ?? 0))
+        : Math.abs(y1 - (entity.start?.y ?? 0))
     default:
-      return ''
+      return Number.NaN
   }
 }
 
-const resolveDimensionText = (entity: DimensionEntity): string => {
-  const raw = typeof entity.text === 'string' ? entity.text : ''
-  const trimmed = raw.trim()
-  const measured = computeDimensionMeasurement(entity)
+/**
+ * Text of the measured value. The value stored by the CAD wins over the points,
+ * which some writers leave incomplete.
+ */
+const computeDimensionMeasurement = (
+  entity: DimensionEntity,
+  dimStyle: DimStyleTable | undefined,
+): string => {
+  const stored = entity.measurement
+  const measured =
+    stored !== undefined && stored > 0 ? stored : measureDimension(entity)
 
-  if (!trimmed) return measured
-  if (trimmed.includes('<>')) {
-    return trimmed.split('<>').join(measured)
+  if (entity.dimensionType === 2 || entity.dimensionType === 5) {
+    const degrees = formatDimensionValue(
+      (measured * 180) / Math.PI,
+      dimStyle?.dimAdec,
+      ((dimStyle?.dimAzin ?? 0) & 2) !== 0,
+    )
+    return degrees ? `${degrees}°` : ''
   }
-  return trimmed
+
+  // A negative factor only applies to dimensions in paper space.
+  const factor = dimStyle?.dimLfac ?? 1
+  const value = formatDimensionValue(
+    measured * (factor > 0 ? factor : 1),
+    dimStyle?.dimDec,
+    ((dimStyle?.dimZin ?? 0) & 8) !== 0,
+  )
+  if (!value) return ''
+  if (entity.dimensionType === 3) return `⌀${value}`
+  if (entity.dimensionType === 4) return `R${value}`
+  return value
+}
+
+/** Lines of the dimension text; `<>` stands for the measured value. */
+const resolveDimensionText = (
+  entity: DimensionEntity,
+  dimStyle: DimStyleTable | undefined,
+): string[] => {
+  const typed = typeof entity.text === 'string' ? entity.text : ''
+  // A single space is how the CAD hides the text.
+  if (typed !== '' && typed.trim() === '') return []
+  const measured = computeDimensionMeasurement(entity, dimStyle)
+  const content = typed.trim()
+    ? typed.trim().split('<>').join(measured)
+    : measured
+  return content ? mtextToPlainLines(content) : []
 }
 
 const expandBBoxForMarker = (
@@ -308,19 +438,6 @@ const expandBBoxForMarker = (
   bbox.expandByPoint({ x: x + size, y: y + size })
 }
 
-const expandBBoxForText = (
-  bbox: Box2,
-  x: number,
-  y: number,
-  height: number,
-  content: string,
-) => {
-  const textWidth = content.length * height * 0.6
-  // text-anchor="middle" is used everywhere in DIMENSION rendering
-  bbox.expandByPoint({ x: x - textWidth / 2, y: y - height })
-  bbox.expandByPoint({ x: x + textWidth / 2, y: y + height })
-}
-
 const appendDimensionText = (
   bbox: Box2,
   elements: string[],
@@ -329,15 +446,24 @@ const appendDimensionText = (
     y: number
     height: number
     color: string
-    content: string
+    lines: string[]
     rotation: number
   },
 ): void => {
-  const { x, y, height, color, content, rotation } = text
-  expandBBoxForText(bbox, x, y, height, content)
-  elements.push(
-    `<text x="${x}" y="${y}" font-size="${height}" fill="${color}" stroke="none" text-anchor="middle" transform="rotate(${-rotation} ${x} ${y}) scale(1,-1) translate(0 ${-2 * y})">${escapeXmlText(content)}</text>`,
-  )
+  if (text.lines.length === 0) return
+  const { x, y, height, color, lines, rotation } = text
+  const result = textToSVG({
+    x,
+    y,
+    height,
+    lines,
+    rotation,
+    anchor: 'middle',
+    vertical: 'middle',
+  })
+  bbox.expandByPoint(result.bbox.min)
+  bbox.expandByPoint(result.bbox.max)
+  elements.push(`<g fill="${color}">${result.element}</g>`)
 }
 
 const appendRadialArrow = (
@@ -372,30 +498,6 @@ const appendDimensionMarkers = (
   return [markerId1, markerId2]
 }
 
-const appendAngularDimensionText = (
-  bbox: Box2,
-  elements: string[],
-  text: {
-    x: number
-    y: number
-    height: number
-    color: string
-    content: string
-    startAngle: number
-    delta: number
-  },
-): void => {
-  const textRotation = ((text.startAngle + text.delta / 2) * 180) / Math.PI
-  appendDimensionText(bbox, elements, {
-    x: text.x,
-    y: text.y,
-    height: text.height,
-    color: text.color,
-    content: text.content,
-    rotation: textRotation,
-  })
-}
-
 /**
  * Convert DXF color number to SVG color string
  */
@@ -407,6 +509,10 @@ function colorNumberToSVG(colorNumber?: number): string {
   // DXF color 0 is ByBlock, 256 is ByLayer, 7 is white/black (depends on bg)
   if (colorNumber === 0 || colorNumber === 256) {
     return 'currentColor'
+  }
+  // White (or black) in the CAD, whichever contrasts with the background.
+  if (colorNumber === 7) {
+    return 'rgb(0,0,0)'
   }
 
   // Get RGB from color table
@@ -497,136 +603,17 @@ export default function dimensionToSVG(
     case 1: // Aligned
       return renderLinearDimension(entity, dimStyle, options, viewport)
     case 2: // Angular
-      return renderAngularDimension(entity, dimStyle, options, viewport)
     case 5: // Angular 3-point
-      return renderAngular3PointDimension(entity, dimStyle, options, viewport)
+      return renderAngularDimension(entity, dimStyle, options, viewport)
     case 3: // Diameter
-      return renderDiameterDimension(entity, dimStyle, options, viewport)
     case 4: // Radius
       return renderRadialDimension(entity, dimStyle, options, viewport)
     case 6: // Ordinate
       return renderOrdinateDimension(entity, dimStyle, options, viewport)
     default:
       // Fallback to simple line rendering
-      return renderFallbackDimension(entity)
+      return renderFallbackDimension(entity, dimStyle)
   }
-}
-
-/**
- * Render angular 3-point dimension (type 5).
- *
- * Based on DXF reference + ezdxf: angle is measured from p1 to p2
- * counter-clockwise around the vertex.
- */
-function renderAngular3PointDimension(
-  entity: DimensionEntity,
-  dimStyle?: DimStyleTable,
-  options?: ToSVGOptions,
-  viewport?: DimensionViewport,
-): BoundsAndElement {
-  const { bbox, elements, markers, arrowSize, textHeight, dimLineColor, extLineColor, textColor, dimLineWeight, extLineWeight } = createDimensionRenderState(
-    dimStyle,
-    options,
-    viewport,
-  )
-
-  const vertexX = entity.angleVertex?.x ?? 0
-  const vertexY = entity.angleVertex?.y ?? 0
-  const { x1, y1, x2, y2 } = getDimensionMeasurementPoints(entity)
-
-  // DXF reference: point (10,20,30) specifies the dimension line arc location.
-  // In practice, ezdxf may also provide (16,26,36); prefer arcPoint only if it
-  // yields a meaningful radius away from the vertex.
-  const startArcX = entity.start?.x ?? 0
-  const startArcY = entity.start?.y ?? 0
-  const arcPointX = entity.arcPoint?.x
-  const arcPointY = entity.arcPoint?.y
-
-  const arcPointRadius =
-    Number.isFinite(arcPointX) && Number.isFinite(arcPointY)
-      ? Math.hypot(
-          (arcPointX as number) - vertexX,
-          (arcPointY as number) - vertexY,
-        )
-      : Number.NaN
-
-  const useArcPoint = Number.isFinite(arcPointRadius) && arcPointRadius > 1e-9
-  const arcLocationX = useArcPoint ? (arcPointX as number) : startArcX
-  const arcLocationY = useArcPoint ? (arcPointY as number) : startArcY
-
-  const textX = entity.textMidpoint?.x ?? arcLocationX
-  const textY = entity.textMidpoint?.y ?? arcLocationY
-
-  bbox.expandByPoint({ x: vertexX, y: vertexY })
-  bbox.expandByPoint({ x: x1, y: y1 })
-  bbox.expandByPoint({ x: x2, y: y2 })
-  bbox.expandByPoint({ x: arcLocationX, y: arcLocationY })
-  bbox.expandByPoint({ x: textX, y: textY })
-
-  const a1 = Math.atan2(y1 - vertexY, x1 - vertexX)
-  const a2 = Math.atan2(y2 - vertexY, x2 - vertexX)
-
-  let radius = Math.hypot(arcLocationX - vertexX, arcLocationY - vertexY)
-  if (!Number.isFinite(radius) || radius <= 1e-9) {
-    radius = Math.hypot(textX - vertexX, textY - vertexY)
-  }
-  if (!Number.isFinite(radius) || radius <= 1e-9) {
-    radius = Math.max(
-      Math.hypot(x1 - vertexX, y1 - vertexY),
-      Math.hypot(x2 - vertexX, y2 - vertexY),
-    )
-  }
-
-  const arcStartX = vertexX + radius * Math.cos(a1)
-  const arcStartY = vertexY + radius * Math.sin(a1)
-  const arcEndX = vertexX + radius * Math.cos(a2)
-  const arcEndY = vertexY + radius * Math.sin(a2)
-
-  bbox.expandByPoint({ x: arcStartX, y: arcStartY })
-  bbox.expandByPoint({ x: arcEndX, y: arcEndY })
-
-  // Create arrow markers
-  const markerId1 = `dim-angular-3p-arrow-start-${Date.now()}`
-  const markerId2 = `dim-angular-3p-arrow-end-${Date.now()}`
-  markers.push(
-    createArrowMarker(markerId1, arrowSize, dimLineColor, 'backward'),
-    createArrowMarker(markerId2, arrowSize, dimLineColor, 'forward'),
-  )
-
-  // Extension lines from definition points to arc endpoints.
-  elements.push(
-    `<line x1="${x1}" y1="${y1}" x2="${arcStartX}" y2="${arcStartY}" stroke="${extLineColor}" stroke-width="${extLineWeight}" />`,
-    `<line x1="${x2}" y1="${y2}" x2="${arcEndX}" y2="${arcEndY}" stroke="${extLineColor}" stroke-width="${extLineWeight}" />`,
-  )
-
-  // Arc from a1 to a2 in CCW orientation.
-  let delta = a2 - a1
-  while (delta < 0) delta += Math.PI * 2
-  while (delta >= Math.PI * 2) delta -= Math.PI * 2
-  const largeArcFlag = delta > Math.PI ? 1 : 0
-  const sweepFlag = 1
-
-  expandBBoxForMarker(bbox, arcStartX, arcStartY, arrowSize)
-  expandBBoxForMarker(bbox, arcEndX, arcEndY, arrowSize)
-
-  elements.push(
-    `<path d="M ${arcStartX} ${arcStartY} A ${radius} ${radius} 0 ${largeArcFlag} ${sweepFlag} ${arcEndX} ${arcEndY}" fill="none" stroke="${dimLineColor}" stroke-width="${dimLineWeight}" marker-start="url(#${markerId1})" marker-end="url(#${markerId2})" />`,
-  )
-
-  const resolvedText = resolveDimensionText(entity)
-  if (resolvedText) {
-    appendAngularDimensionText(bbox, elements, {
-      x: textX,
-      y: textY,
-      height: textHeight,
-      color: textColor,
-      content: resolvedText,
-      startAngle: a1,
-      delta,
-    })
-  }
-
-  return finishDimensionRender(bbox, elements, markers)
 }
 
 /**
@@ -650,7 +637,8 @@ export function createArrowMarker(
 }
 
 /**
- * Render linear dimension (rotated, horizontal, vertical, or aligned)
+ * Render linear or aligned dimension: the line crosses the definition point
+ * (group code 10) and the measured points are projected onto it.
  */
 function renderLinearDimension(
   entity: DimensionEntity,
@@ -658,99 +646,97 @@ function renderLinearDimension(
   options?: ToSVGOptions,
   viewport?: DimensionViewport,
 ): BoundsAndElement {
-  const bbox = new Box2()
-  const elements: string[] = []
-  const markers: string[] = []
-
-  // Get dimension style properties with defaults (optionally auto-scaled)
-  const { arrowSize, textHeight, extLineOffset, extLineExtension } =
-    getScaledDimensionSizes(dimStyle, options, viewport)
   const {
+    bbox,
+    elements,
+    markers,
+    arrowSize,
+    textHeight,
+    extLineOffset,
+    extLineExtension,
     dimLineColor,
     extLineColor,
     textColor,
     dimLineWeight,
     extLineWeight,
-  } = getDimensionColors(dimStyle, options, viewport)
+  } = createDimensionRenderState(dimStyle, options, viewport)
+  const { x1, y1, x2, y2 } = getDimensionMeasurementPoints(entity)
+  const direction = getLinearDirection(entity)
+  const cos = Math.cos(direction)
+  const sin = Math.sin(direction)
+  const lineX = entity.start?.x ?? 0
+  const lineY = entity.start?.y ?? 0
 
-  // Extract dimension geometry
-  const defPoint1X = entity.measureStart?.x ?? 0
-  const defPoint1Y = entity.measureStart?.y ?? 0
-  const defPoint2X = entity.measureEnd?.x ?? 0
-  const defPoint2Y = entity.measureEnd?.y ?? 0
-  const dimLineY = entity.start?.y ?? 0
-  const textX = entity.textMidpoint?.x ?? (defPoint1X + defPoint2X) / 2
-  const textY = entity.textMidpoint?.y ?? (defPoint1Y + defPoint2Y) / 2
+  const projectOnLine = (x: number, y: number): Point2D => {
+    const along = (x - lineX) * cos + (y - lineY) * sin
+    return { x: lineX + along * cos, y: lineY + along * sin }
+  }
 
-  // Calculate dimension line angle
-  const angle = Math.atan2(defPoint2Y - defPoint1Y, defPoint2X - defPoint1X)
-  const perpAngle = angle + Math.PI / 2
+  const ends = [
+    { x: x1, y: y1 },
+    { x: x2, y: y2 },
+  ].map((from) => ({ from, to: projectOnLine(from.x, from.y) }))
 
-  // Calculate dimension line endpoints
-  const dimLine1X = defPoint1X + Math.cos(perpAngle) * (dimLineY - defPoint1Y)
-  const dimLine1Y = defPoint1Y + Math.sin(perpAngle) * (dimLineY - defPoint1Y)
-  const dimLine2X = defPoint2X + Math.cos(perpAngle) * (dimLineY - defPoint2Y)
-  const dimLine2Y = defPoint2Y + Math.sin(perpAngle) * (dimLineY - defPoint2Y)
+  for (const { from, to } of ends) {
+    bbox.expandByPoint(from)
+    expandBBoxForMarker(bbox, to.x, to.y, arrowSize)
+    appendExtensionLine(bbox, elements, from, to, {
+      offset: extLineOffset,
+      extension: extLineExtension,
+      color: extLineColor,
+      weight: extLineWeight,
+    })
+  }
 
-  // Expand bounding box
-  bbox.expandByPoint({ x: defPoint1X, y: defPoint1Y })
-  bbox.expandByPoint({ x: defPoint2X, y: defPoint2Y })
-  bbox.expandByPoint({ x: dimLine1X, y: dimLine1Y })
-  bbox.expandByPoint({ x: dimLine2X, y: dimLine2Y })
-  bbox.expandByPoint({ x: textX, y: textY })
-
-  // Create unique marker IDs for arrows
+  // Drawn along the direction, so both arrows point outwards.
+  const [start, end] = ends.map(({ to }) => to)
   const [markerId1, markerId2] = appendDimensionMarkers(
     markers,
     arrowSize,
     dimLineColor,
     'arrow',
   )
-
-  // Draw extension lines
-  const extLine1StartX = defPoint1X + Math.cos(perpAngle) * extLineOffset
-  const extLine1StartY = defPoint1Y + Math.sin(perpAngle) * extLineOffset
-  const extLine1EndX = dimLine1X + Math.cos(perpAngle) * extLineExtension
-  const extLine1EndY = dimLine1Y + Math.sin(perpAngle) * extLineExtension
-
-  const extLine2StartX = defPoint2X + Math.cos(perpAngle) * extLineOffset
-  const extLine2StartY = defPoint2Y + Math.sin(perpAngle) * extLineOffset
-  const extLine2EndX = dimLine2X + Math.cos(perpAngle) * extLineExtension
-  const extLine2EndY = dimLine2Y + Math.sin(perpAngle) * extLineExtension
-
-  // Expand bounding box to include full extension lines and arrow markers
-  bbox.expandByPoint({ x: extLine1StartX, y: extLine1StartY })
-  bbox.expandByPoint({ x: extLine1EndX, y: extLine1EndY })
-  bbox.expandByPoint({ x: extLine2StartX, y: extLine2StartY })
-  bbox.expandByPoint({ x: extLine2EndX, y: extLine2EndY })
-  expandBBoxForMarker(bbox, dimLine1X, dimLine1Y, arrowSize)
-  expandBBoxForMarker(bbox, dimLine2X, dimLine2Y, arrowSize)
-
   elements.push(
-    `<line x1="${extLine1StartX}" y1="${extLine1StartY}" x2="${extLine1EndX}" y2="${extLine1EndY}" stroke="${extLineColor}" stroke-width="${extLineWeight}" />`,
-    `<line x1="${extLine2StartX}" y1="${extLine2StartY}" x2="${extLine2EndX}" y2="${extLine2EndY}" stroke="${extLineColor}" stroke-width="${extLineWeight}" />`,
-    `<line x1="${dimLine1X}" y1="${dimLine1Y}" x2="${dimLine2X}" y2="${dimLine2Y}" stroke="${dimLineColor}" stroke-width="${dimLineWeight}" marker-start="url(#${markerId1})" marker-end="url(#${markerId2})" />`,
+    `<line x1="${start.x}" y1="${start.y}" x2="${end.x}" y2="${end.y}" stroke="${dimLineColor}" stroke-width="${dimLineWeight}" marker-start="url(#${markerId1})" marker-end="url(#${markerId2})" />`,
   )
 
-  // Add dimension text
-  const resolvedText = resolveDimensionText(entity)
-  if (resolvedText) {
-    const textRotation = (angle * 180) / Math.PI
-    appendDimensionText(bbox, elements, {
-      x: textX,
-      y: textY,
-      height: textHeight,
-      color: textColor,
-      content: resolvedText,
-      rotation: textRotation,
-    })
-  }
+  appendDimensionText(bbox, elements, {
+    ...getTextPosition(entity, {
+      x: (start.x + end.x) / 2,
+      y: (start.y + end.y) / 2,
+    }),
+    height: textHeight,
+    color: textColor,
+    lines: resolveDimensionText(entity, dimStyle),
+    rotation: toReadableRotation(direction),
+  })
 
   return finishDimensionRender(bbox, elements, markers)
 }
 
+/** Line from a measured point to the dimension line, and a little beyond it. */
+function appendExtensionLine(
+  bbox: Box2,
+  elements: string[],
+  from: Point2D,
+  to: Point2D,
+  style: { offset: number; extension: number; color: string; weight: string },
+): void {
+  const length = distance(from, to)
+  if (length <= style.offset) return
+  const ux = (to.x - from.x) / length
+  const uy = (to.y - from.y) / length
+  const start = { x: from.x + ux * style.offset, y: from.y + uy * style.offset }
+  const end = { x: to.x + ux * style.extension, y: to.y + uy * style.extension }
+  bbox.expandByPoint(start)
+  bbox.expandByPoint(end)
+  elements.push(
+    `<line x1="${start.x}" y1="${start.y}" x2="${end.x}" y2="${end.y}" stroke="${style.color}" stroke-width="${style.weight}" />`,
+  )
+}
+
 /**
- * Render angular dimension
+ * Render angular dimension, between two lines (type 2) or from 3 points (type 5).
  */
 function renderAngularDimension(
   entity: DimensionEntity,
@@ -758,140 +744,71 @@ function renderAngularDimension(
   options?: ToSVGOptions,
   viewport?: DimensionViewport,
 ): BoundsAndElement {
-  const { bbox, elements, markers, arrowSize, textHeight, dimLineColor, extLineColor, textColor, dimLineWeight, extLineWeight } = createDimensionRenderState(
-    dimStyle,
-    options,
-    viewport,
-  )
+  const geometry = getAngularGeometry(entity)
+  if (!geometry) return renderFallbackDimension(entity, dimStyle)
 
-  // Extract points
-  const centerX = entity.start?.x ?? 0
-  const centerY = entity.start?.y ?? 0
-  const { x1, y1, x2, y2 } = getDimensionMeasurementPoints(entity)
-  const textX = entity.textMidpoint?.x ?? centerX
-  const textY = entity.textMidpoint?.y ?? centerY
+  const {
+    bbox,
+    elements,
+    markers,
+    arrowSize,
+    textHeight,
+    extLineOffset,
+    extLineExtension,
+    dimLineColor,
+    extLineColor,
+    textColor,
+    dimLineWeight,
+    extLineWeight,
+  } = createDimensionRenderState(dimStyle, options, viewport)
+  const { vertex, startAngle, delta, radius } = geometry
+  const pointAt = (angle: number): Point2D => ({
+    x: vertex.x + radius * Math.cos(angle),
+    y: vertex.y + radius * Math.sin(angle),
+  })
+  const start = pointAt(startAngle)
+  const end = pointAt(startAngle + delta)
+  const middle = pointAt(startAngle + delta / 2)
 
-  bbox.expandByPoint({ x: centerX, y: centerY })
-  bbox.expandByPoint({ x: x1, y: y1 })
-  bbox.expandByPoint({ x: x2, y: y2 })
-  bbox.expandByPoint({ x: textX, y: textY })
+  for (const [from, to] of [
+    [geometry.startPoint, start],
+    [geometry.endPoint, end],
+  ]) {
+    bbox.expandByPoint({ x: from.x, y: from.y })
+    expandBBoxForMarker(bbox, to.x, to.y, arrowSize)
+    appendExtensionLine(bbox, elements, from, to, {
+      offset: extLineOffset,
+      extension: extLineExtension,
+      color: extLineColor,
+      weight: extLineWeight,
+    })
+  }
+  bbox.expandByPoint(middle)
 
-  // Create arrow markers
   const [markerId1, markerId2] = appendDimensionMarkers(
     markers,
     arrowSize,
     dimLineColor,
     'angular-arrow',
   )
-
-  // Draw extension lines from center to definition points
+  const largeArcFlag = delta > Math.PI ? 1 : 0
   elements.push(
-    `<line x1="${centerX}" y1="${centerY}" x2="${x1}" y2="${y1}" stroke="${extLineColor}" stroke-width="${extLineWeight}" />`,
-    `<line x1="${centerX}" y1="${centerY}" x2="${x2}" y2="${y2}" stroke="${extLineColor}" stroke-width="${extLineWeight}" />`,
+    `<path d="M ${start.x} ${start.y} A ${radius} ${radius} 0 ${largeArcFlag} 1 ${end.x} ${end.y}" fill="none" stroke="${dimLineColor}" stroke-width="${dimLineWeight}" marker-start="url(#${markerId1})" marker-end="url(#${markerId2})" />`,
   )
 
-  // Calculate arc radius (distance from center to text midpoint)
-  const radius = Math.hypot(textX - centerX, textY - centerY)
-  const startAngle = Math.atan2(y1 - centerY, x1 - centerX)
-  const endAngle = Math.atan2(y2 - centerY, x2 - centerX)
-
-  // Draw arc for angular dimension
-  const largeArcFlag = Math.abs(endAngle - startAngle) > Math.PI ? 1 : 0
-  const arcStartX = centerX + radius * Math.cos(startAngle)
-  const arcStartY = centerY + radius * Math.sin(startAngle)
-  const arcEndX = centerX + radius * Math.cos(endAngle)
-  const arcEndY = centerY + radius * Math.sin(endAngle)
-
-  elements.push(
-    `<path d="M ${arcStartX} ${arcStartY} A ${radius} ${radius} 0 ${largeArcFlag} 1 ${arcEndX} ${arcEndY}" fill="none" stroke="${dimLineColor}" stroke-width="${dimLineWeight}" marker-start="url(#${markerId1})" marker-end="url(#${markerId2})" />`,
-  )
-
-  // Add dimension text
-  const resolvedText = resolveDimensionText(entity)
-  if (resolvedText) {
-    appendAngularDimensionText(bbox, elements, {
-      x: textX,
-      y: textY,
-      height: textHeight,
-      color: textColor,
-      content: resolvedText,
-      startAngle,
-      delta: endAngle - startAngle,
-    })
-  }
-
-  return {
-    bbox,
-    element: `<defs>${markers.join('')}</defs><g>${elements.join('')}</g>`,
-  }
-}
-
-/**
- * Render radial dimension (diameter or radius)
- */
-function renderRadialDimensionCommon(
-  entity: DimensionEntity,
-  dimStyle?: DimStyleTable,
-  options?: ToSVGOptions,
-  viewport?: DimensionViewport,
-  symbolPrefix?: 'diameter' | 'radius',
-): BoundsAndElement {
-  const { bbox, elements, markers, arrowSize, textHeight, dimLineColor, textColor, dimLineWeight } = createDimensionRenderState(
-    dimStyle,
-    options,
-    viewport,
-  )
-
-  // Extract geometry
-  const { x1, y1, x2, y2, textX, textY } = getRadialDimensionGeometry(
-    entity,
-    bbox,
-  )
-
-  const len = Math.hypot(x2 - x1, y2 - y1)
-  if (Number.isFinite(len) && len > 1e-6) {
-    appendRadialArrow(bbox, elements, markers, { x1, y1, x2, y2 }, {
-      size: arrowSize,
-      color: dimLineColor,
-      weight: dimLineWeight,
-      prefix: symbolPrefix || 'radius',
-    })
-  }
-
-  // Add dimension text with symbol
-  const resolvedText = resolveDimensionText(entity)
-  const symbol = symbolPrefix === 'diameter' ? '⌀' : 'R'
-  const text = resolvedText ? `${symbol}${resolvedText}` : symbol
-  const angle = Math.atan2(y2 - y1, x2 - x1)
-  appendRadialDimensionText(bbox, elements, {
-    x: textX,
-    y: textY,
+  appendDimensionText(bbox, elements, {
+    ...getTextPosition(entity, { x: middle.x, y: middle.y }),
     height: textHeight,
     color: textColor,
-    content: text,
-    angle,
+    lines: resolveDimensionText(entity, dimStyle),
+    rotation: toReadableRotation(startAngle + delta / 2 - Math.PI / 2),
   })
 
-  return {
-    bbox,
-    element: `<defs>${markers.join('')}</defs><g>${elements.join('')}</g>`,
-  }
+  return finishDimensionRender(bbox, elements, markers)
 }
 
 /**
- * Render diameter dimension
- */
-function renderDiameterDimension(
-  entity: DimensionEntity,
-  dimStyle?: DimStyleTable,
-  options?: ToSVGOptions,
-  viewport?: DimensionViewport,
-): BoundsAndElement {
-  return renderRadialDimensionCommon(entity, dimStyle, options, viewport, 'diameter')
-}
-
-/**
- * Render radial dimension
+ * Render radius (center to arc) or diameter (between opposite points).
  */
 function renderRadialDimension(
   entity: DimensionEntity,
@@ -899,11 +816,49 @@ function renderRadialDimension(
   options?: ToSVGOptions,
   viewport?: DimensionViewport,
 ): BoundsAndElement {
-  return renderRadialDimensionCommon(entity, dimStyle, options, viewport, 'radius')
+  const {
+    bbox,
+    elements,
+    markers,
+    arrowSize,
+    textHeight,
+    dimLineColor,
+    textColor,
+    dimLineWeight,
+  } = createDimensionRenderState(dimStyle, options, viewport)
+  const { x1, y1, x2, y2 } = getRadialPoints(entity)
+  bbox.expandByPoint({ x: x1, y: y1 })
+  bbox.expandByPoint({ x: x2, y: y2 })
+
+  const len = Math.hypot(x2 - x1, y2 - y1)
+  if (Number.isFinite(len) && len > 1e-6) {
+    appendRadialArrow(
+      bbox,
+      elements,
+      markers,
+      { x1, y1, x2, y2 },
+      {
+        size: arrowSize,
+        color: dimLineColor,
+        weight: dimLineWeight,
+        prefix: entity.dimensionType === 3 ? 'diameter' : 'radius',
+      },
+    )
+  }
+
+  appendDimensionText(bbox, elements, {
+    ...getTextPosition(entity, { x: (x1 + x2) / 2, y: (y1 + y2) / 2 }),
+    height: textHeight,
+    color: textColor,
+    lines: resolveDimensionText(entity, dimStyle),
+    rotation: toReadableRotation(Math.atan2(y2 - y1, x2 - x1)),
+  })
+
+  return finishDimensionRender(bbox, elements, markers)
 }
 
 /**
- * Render ordinate dimension
+ * Render ordinate dimension: leader from the feature (13) to its end (14).
  */
 function renderOrdinateDimension(
   entity: DimensionEntity,
@@ -911,78 +866,53 @@ function renderOrdinateDimension(
   options?: ToSVGOptions,
   viewport?: DimensionViewport,
 ): BoundsAndElement {
-  const bbox = new Box2()
-  const elements: string[] = []
-
-  // Get dimension style properties (optionally auto-scaled)
-  const { textHeight, dimLineColor, textColor, dimLineWeight } = getDimensionRenderContext(
-    dimStyle,
-    options,
-    viewport,
-  )
-
-  // Extract geometry
-  const x1 = entity.measureStart?.x ?? 0
-  const y1 = entity.measureStart?.y ?? 0
-  const x2 = entity.start?.x ?? 0
-  const y2 = entity.start?.y ?? 0
-  const textX = entity.textMidpoint?.x ?? x2
-  const textY = entity.textMidpoint?.y ?? y2
-
+  const {
+    bbox,
+    elements,
+    markers,
+    textHeight,
+    dimLineColor,
+    textColor,
+    dimLineWeight,
+  } = createDimensionRenderState(dimStyle, options, viewport)
+  const { x1, y1, x2, y2 } = getDimensionMeasurementPoints(entity)
   bbox.expandByPoint({ x: x1, y: y1 })
   bbox.expandByPoint({ x: x2, y: y2 })
-  bbox.expandByPoint({ x: textX, y: textY })
 
-  // Create leader line (no arrow for ordinate dimensions)
   elements.push(
     `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${dimLineColor}" stroke-width="${dimLineWeight}" />`,
   )
 
-  // Add dimension text
-  const resolvedText = resolveDimensionText(entity)
-  if (resolvedText) {
-    const angle = Math.atan2(y2 - y1, x2 - x1)
-    const textRotation = (angle * 180) / Math.PI
+  appendDimensionText(bbox, elements, {
+    ...getTextPosition(entity, { x: x2, y: y2 }),
+    height: textHeight,
+    color: textColor,
+    lines: resolveDimensionText(entity, dimStyle),
+    // The text of an X ordinate runs along its vertical leader.
+    rotation: entity.ordinateType ? 90 : 0,
+  })
 
-    appendDimensionText(bbox, elements, {
-      x: textX,
-      y: textY,
-      height: textHeight,
-      color: textColor,
-      content: resolvedText,
-      rotation: textRotation,
-    })
-  }
-
-  return {
-    bbox,
-    element: `<g>${elements.join('')}</g>`,
-  }
+  return finishDimensionRender(bbox, elements, markers)
 }
 
 /**
- * Fallback renderer for unsupported dimension types
+ * Fallback rendering for unsupported dimension types: only the text.
  */
-function renderFallbackDimension(entity: DimensionEntity): BoundsAndElement {
+function renderFallbackDimension(
+  entity: DimensionEntity,
+  dimStyle?: DimStyleTable,
+): BoundsAndElement {
   const bbox = new Box2()
   const elements: string[] = []
-
-  // Just render text at midpoint
   if (entity.textMidpoint) {
-    const textX = entity.textMidpoint.x ?? 0
-    const textY = entity.textMidpoint.y ?? 0
-    bbox.expandByPoint({ x: textX, y: textY })
-
-    const resolvedText = resolveDimensionText(entity)
-    if (resolvedText) {
-      elements.push(
-        `<text x="${textX}" y="${textY}" font-size="2.5" stroke="none" text-anchor="middle" transform="scale(1,-1) translate(0 ${-2 * textY})">${escapeXmlText(resolvedText)}</text>`,
-      )
-    }
+    appendDimensionText(bbox, elements, {
+      x: entity.textMidpoint.x ?? 0,
+      y: entity.textMidpoint.y ?? 0,
+      height: dimStyle?.dimTxt ?? 2.5,
+      color: 'currentColor',
+      lines: resolveDimensionText(entity, dimStyle),
+      rotation: 0,
+    })
   }
-
-  return {
-    bbox,
-    element: `<g>${elements.join('')}</g>`,
-  }
+  return { bbox, element: `<g>${elements.join('')}</g>` }
 }
